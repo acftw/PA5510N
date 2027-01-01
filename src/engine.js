@@ -61,7 +61,10 @@ class Deck {
 
   // Any change to sync clears the phase correction in progress, so a deck is never left running slightly fast or slow.
   get sync() { return this.synced; }
-  set sync(on) { if (on === this.synced) return; this.synced = on; if (this.track) this.pushRate(); this.engine.emit('param', { deck: this, name: 'sync' }); }
+  set sync(on) { if (!on) this.half = false; if (on === this.synced) return; this.synced = on; if (this.track) this.pushRate(); this.engine.emit('param', { deck: this, name: 'sync' }); }
+
+  /** The tempo that keeps this deck in step with `o`. `half`: one of its beats to two of the other's, however slow that makes it (a 128 song under an 85 one). */
+  inStep(o) { return this.half ? o.bpm / 2 / this.grid.bpm : matchRatio(this.grid.bpm, o.bpm); }
 
   get grid() { return this.track?.a; }
   get playing() { return this.state.playing || !!this.state.pending; }
@@ -159,7 +162,7 @@ class Deck {
   toggleSync(on = !this.sync) {
     const o = this.engine.guide(this);
     if (on && (!o.track || !this.track)) return false;
-    this.sync = on;
+    this.half = false; this.sync = on;
     if (on) {
       if (o.sync && this.engine.guide(o) === this) o.sync = false;
       this.set('tempo', matchRatio(this.grid.bpm, o.bpm), 'sync');
@@ -216,7 +219,7 @@ class Deck {
     let o = this.engine.guide(this); for (let i = 0; i < 3 && o?.sync && this.engine.guide(o).playing; i++) o = this.engine.guide(o); // the deck that really leads
     if (name === 'tempo' && source === 'user' && this.sync && o?.playing) { // synced decks change tempo together
       o.set('tempo', o.p.tempo * (v / this.p.tempo), 'link');
-      v = matchRatio(this.grid.bpm, o.bpm); source = 'sync';
+      v = this.inStep(o); source = 'sync';
     }
     if (name === 'semis') v = clamp(Math.round(v), -12, 12);
     this.p[name] = v;
@@ -337,7 +340,7 @@ export class Engine extends EventTarget {
       const o = this.guide(d);
       if (!o.track) { d.sync = false; continue; }
       if (d.playing && !o.playing) continue; // nothing to follow: hold the tempo we have
-      const want = matchRatio(d.grid.bpm, o.bpm);
+      const want = d.inStep(o);
       if (Math.abs(want - d.p.tempo) > 1e-6) d.set('tempo', want, 'sync');
       if (d.state.playing && o.state.playing && !d.state.free && !o.state.free && !d.rolling && !d.bend && !o.bend) {
         const err = this.phaseError(d);

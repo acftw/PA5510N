@@ -72,6 +72,33 @@ function planLift({ from, to, now, tempo, ratio, maxPlay, startedAt, asap, SA, S
   cut = clamp(cut, soonest, endBar) - early;
   return { type: 'lift', bars, start: g.offset + (cut - bars) * bar, inPos: h.offset + (into - bars) * hbar, tempo: ratio, shift: 0, clash, blend: clash <= 2 };
 }
+/** A song counted at 170 that is felt at 85. */
+export const slow = (t) => !!t?.a && !unsure(t) && t.a.bpm >= 160 && t.a.bpm <= 190;
+/** Can the way up (`planClimb`) lead from the slow song into this one? */
+const climbable = (from, to) => { if (!slow(from) || unsure(to) || to.a.bpm >= 148 || to.mixIn != null) return false; const up = to.a.bpm / (from.a.bpm / 2), i = up >= 1.1 && up <= 1.75 && introOf(to); return !!i && i.bars >= 8 && i.then !== 'drop'; };
+/**
+ * Out of an 85 BPM song into a faster one (the user's way): the new song's intro runs in step with the slow beat, one of its beats to two of the old song's, and is over exactly as
+ * the old song ends. Only then does the tempo climb, in 10 to 12 seconds (`climbBeats`), to the new song's own. It starts on its first kick, unheard, as far back as there is room;
+ * it is heard for the last 8 bars of its intro, or 4 when the old song has too little left. `bars`, `pre` and `swap` are bars of the new song, each of them two (`step`) of the old one.
+ */
+function planClimb({ from, to, now, tempo, key, asap, matchKey }) {
+  if (!climbable(from, to)) return null;
+  const g = from.a, h = to.a, bar = 240 / g.bpm, x = (now - g.offset) / bar, intro = introOf(to), last = lastBar(from), w = leaving(from), soonest = Math.ceil(x + 0.25); let end, heard = 4;
+  if (from.mixOut != null) end = Math.min(last, Math.round((from.mixOut - g.offset) / bar));
+  else if (!asap) { const ph = (w?.second ?? g.phrase) % 4; end = Math.floor((last - ph) / 4) * 4 + ph; if (w?.ok) while (end - 8 > w.to) end -= 4; } // as the old song's beat ends, or for a long one by 96 beats into its second drop
+  if (end === undefined || end - 8 < soonest) { end = onPhrase(from, x) + 8; if (end > last) return null; }
+  else if (intro.bars >= 8 && end - 16 >= Math.max(soonest, w?.from ?? 0)) heard = 8;
+  const bars = Math.min(intro.bars, asap ? heard : Math.floor((end - soonest) / 2)), pre = bars - heard, shift = matchKey ? keyShift(h.key, key) : 0;
+  return { type: 'climb', step: 2, bars, pre, swap: pre + heard / 2, cut: bars, intro, start: g.offset + (end - 2 * bars) * bar, inPos: h.offset + ((intro.end - bars) * 240) / h.bpm, tempo: (g.bpm * tempo) / 2 / h.bpm, shift, clash: keyDistance(transpose(h.key, shift), key) };
+}
+/** How many beats the climb from tempo `a` to `b` takes, so that it lasts about 11 seconds and ends on a beat you can count to. */
+export const climbBeats = (a, b) => 2 * Math.round((11 * (b - a)) / (60 * Math.log(b / a)) / 2);
+/** The bar where a song's intro is over: where an 85 BPM song comes in after the echo out of a faster one. At least eight bars before its first drop. */
+export function afterIntro(track) {
+  const g = track.a, secs = sectionsOf(track), barOf = (t) => ((t - g.offset) * g.bpm) / 240; if (track.mixIn != null) return barOf(track.mixIn);
+  if (secs?.[0]?.name === 'Intro' && secs[1]) return secs[1].bar; const drop = dropsOf(track)[0] ?? Infinity, ph = (drop < Infinity ? drop : g.phrase) % 4;
+  let b = Math.max(0, Math.round((barOf(g.introEnd) - ph) / 4) * 4 + ph); while (b > drop - 8 && b >= 4) b -= 4; return b;
+}
 const CREEP = [[14, 0], [11, 0.17], [4, 0.3], [2, 0.39], [1, 0.47], [0.35, 0.55], [0, 1]]; // beats left, how far the fader is across; the old song stays at full level until about 0.4
 /** For p = 0 (start) to 1 (the cut): how far the fader is across, and how much of the speed-up is done (0-1), and the old song's gain. */
 export function liftAt(p, bars, blend) {
@@ -125,7 +152,7 @@ export function planMix(o) {
 /** The next bar a phrase starts on: where "Mix now" mixes. Counted from the song's drops, else from its first bar. */
 function onPhrase(track, x) { const ph = (dropsOf(track)[0] ?? track.a.phrase) % 4, last = lastBar(track); for (const n of [8, 4]) { const p = n === 8 ? (dropsOf(track)[0] ?? track.a.phrase) % 8 : ph, b = Math.ceil((x + 0.25 - p) / n) * n + p; if (b + 8 <= last) return b; } return Math.ceil(x + 0.25); }
 /** The bar of the old song (`a`) where the new one is first heard. */
-export const heardFrom = (p, a) => ((p.start - a.offset) * a.bpm) / 240 + (p.pre || 0) + (p.type === 'mashup' ? LEAD : 0);
+export const heardFrom = (p, a) => ((p.start - a.offset) * a.bpm) / 240 + (p.pre || 0) * (p.step || 1) + (p.type === 'mashup' ? LEAD : 0);
 /** Does this blend keep the rule: a buildup only over a buildup? */
 export function follows(p, from, to) {
   if (p.type !== 'bass' && p.type !== 'filter') return true;
@@ -149,7 +176,9 @@ function planOnce({ from, to, now, tempo, key, bars = 16, style = 'auto', maxPla
   const shift = matchKey ? keyShift(h.key, key) : 0;
   const clash = keyDistance(transpose(h.key, shift), key);
   const lost = unsure(from) || unsure(to), far = lost || Math.abs(ratio - 1) > REACH;
-  if (!lost && (style === 'lift' || (far && style === 'auto'))) {
+  if (far && style === 'auto' && slow(from)) { const up = planClimb({ from, to, now, tempo, key, asap, matchKey }); if (up) return up; }
+  const into = far && style === 'auto' && slow(to) && !slow(from); // down to an 85 BPM song: an echo out, then it starts as its intro is over
+  if (!lost && !into && (style === 'lift' || (far && style === 'auto'))) {
     const lift = planLift({ from, to, now, tempo, ratio, maxPlay, startedAt, asap, SA, SB, outro, song, clash: keyDistance(h.key, key) });
     if (lift && (style === 'lift' || leaving(from)?.ok || !dropsOf(from).length || !inDrop(from, (lift.start - g.offset) / bar + 1, 4))) return lift; // a song's only drop is not sped up
     style = 'auto';
@@ -182,7 +211,7 @@ function planOnce({ from, to, now, tempo, key, bars = 16, style = 'auto', maxPla
   }
   // Bring the new track's bass in at the hand-over point when its intro is long enough.
   const hbar = (4 * 60) / h.bpm;
-  let inPos = to.mixIn ?? h.offset + cuesOf(to)[0] * hbar, hush, cut = null, genre = false, touch, apart = false, sung = false;
+  let inPos = to.mixIn ?? h.offset + (into ? afterIntro(to) : cuesOf(to)[0]) * hbar, hush, cut = null, genre = false, touch, apart = false, sung = false;
   if (type !== 'echo') {
     const half = way ? way.swap - way.start : bars / 2, barIn = (t) => (t - h.offset) / hbar;
     if (intro) { // its first kick lands on the first beat of the mix, always
@@ -214,7 +243,7 @@ function planOnce({ from, to, now, tempo, key, bars = 16, style = 'auto', maxPla
       if (hush?.from) { const x = wayOut(from, g.offset + (start + half - 1) * bar, g.offset + (start + half) * bar); hush.off = x === null ? half : (x - g.offset) / bar - start; }
     }
   }
-  return { ...(sung && { sung }), ...(touch && { touch }), ...(apart && { apart }), ...(hush && { hush }), ...(cut !== null && { cut }), ...(last8 !== undefined && { last: true }), ...(genre && { genre }), ...(intro && { intro }), ...(way && type !== 'echo' && { spot: way.spot, pre: way.from - way.start, swap: way.swap - way.start }), type, bars, start: g.offset + start * bar, inPos, tempo: type === 'echo' && far ? 1 : ratio, shift, clash };
+  return { ...(into && { into }), ...(sung && { sung }), ...(touch && { touch }), ...(apart && { apart }), ...(hush && { hush }), ...(cut !== null && { cut }), ...(last8 !== undefined && { last: true }), ...(genre && { genre }), ...(intro && { intro }), ...(way && type !== 'echo' && { spot: way.spot, pre: way.from - way.start, swap: way.swap - way.start }), type, bars, start: g.offset + start * bar, inPos, tempo: type === 'echo' && far ? 1 : ratio, shift, clash };
 }
 
 const twins = (a, b) => (a.copyOf || a.id) === (b.copyOf || b.id) || shares(a, b) || sameSong(a, b);
@@ -339,7 +368,9 @@ export class AutoDJ {
     const heard = new Set(this.played), late = Date.now() - RECENT, gone = new Set([...heard, ...this.passed, ...[...this.recent].filter(([, at]) => at > late).map(([id]) => id)]), old = [...gone].map((id) => this.library.get(id)).filter(Boolean);
     // Hard rule (the user's): only songs whose beats can be matched, 85 with 170 too. Another tempo only once there is none of those left.
     const left = (t) => t !== now && !gone.has(t.id) && !this.skipped.has(t.id), match = [base, dropping].map((l) => l.filter(beats)).find((l) => l.some(left));
-    const ready = cued.filter((t) => base !== sure || rest0.includes(t)).length > (base === sure ? 5 : 20) ? cued : match || (base.length > 1 ? base : whole.length > 1 ? whole : songs);
+    // An 85 BPM song in a faster set: one or two of those, then back up to where the set was. A set that began down there stays there while it has songs.
+    const run = [...this.played].reverse().map((id) => this.library.get(id)).filter((t) => t?.a), n = run.findIndex((t) => !slow(t)), home = slow(now) && n > 0 ? run[n].a.bpm : null, goUp = home && (n > 1 || this.rand() < 0.5) ? base.filter((t) => left(t) && climbable(now, t)) : [], rise = goUp.length > 0;
+    const ready = rise ? goUp : cued.filter((t) => base !== sure || rest0.includes(t)).length > (base === sure ? 5 : 20) ? cued : match || (base.length > 1 ? base : whole.length > 1 ? whole : songs);
     const free = ready.filter((t) => t !== now && !gone.has(t.id) && !this.skipped.has(t.id)); let pool = [], rest = performance.now();
     for (const t of free) { if (!(now && twins(t, now)) && !old.some((o) => twins(t, o))) pool.push(t); if (performance.now() - rest > 6) { await this.sleep(0); rest = performance.now(); } }
     if (!pool.length) pool = free;
@@ -353,9 +384,9 @@ export class AutoDJ {
       pool.sort((a, b) => a.a.energy - b.a.energy); if (!this.opts.variety) return pool[0];
       const calm = pool[Math.floor(pool.length * 0.3)].a.energy; return draw(pool.filter((t) => t.a.energy <= calm), fresh, this.rand());
     }
-    const { bpm, key } = this.cur;
-    // The songs you asked for: one of them after every few others, if its beats can be matched or it can be sped up into (the tempo lift). The rest of the time they are picked like any other.
-    if (this.always.size && (past < 0 ? this.played.length >= 3 : past >= 4)) { const asked = whole.filter((t) => wanted(t) && left(t) && (beats(t) || planMix({ ...this.opts, style: 'auto', from: now, to: t, now: this.cur.time(), tempo: this.cur.p.tempo, key, startedAt: this.startedAt }).type === 'lift')); if (asked.length) return asked.sort((a, b) => matchScore(now, bpm, key, a) - matchScore(now, bpm, key, b))[0]; }
+    const { key } = this.cur, bpm = rise ? home : this.cur.bpm;
+    // The songs you asked for: one of them after every few others, if its beats can be matched it can be sped up into (the tempo lift), or it is an 85 BPM song (an echo out leads down to it). The rest of the time they are picked like any other.
+    if (!rise && this.always.size && (past < 0 ? this.played.length >= 3 : past >= 4)) { const asked = whole.filter((t) => wanted(t) && left(t) && (beats(t) || planMix({ ...this.opts, style: 'auto', from: now, to: t, now: this.cur.time(), tempo: this.cur.p.tempo, key, startedAt: this.startedAt }).type === 'lift' || (slow(t) && !slow(now)))); if (asked.length) return asked.sort((a, b) => matchScore(now, bpm, key, a) - matchScore(now, bpm, key, b))[0]; }
     const scored = []; let since = performance.now();
     for (const t of pool) {
       const s = this.opts.style === 'mashup' ? mashScore(now, bpm, key, t, { matchKey: this.opts.matchKey }) : matchScore(now, bpm, key, t);
@@ -496,10 +527,11 @@ export class AutoDJ {
     }
     if (o.playing) { this.next = this.plan = null; return; } // you are mixing by hand: stay out of the way
     this.count();
-    if (this.glideFrom && this.opts.glide && !c.sync) {
-      const p = ramp(beatAt(c.grid, c.time()), this.glideFrom.beat, this.glideFrom.beat + 32);
+    if (this.glideFrom && (this.opts.glide || this.glideFrom.climb) && !c.sync) {
+      const p = ramp(beatAt(c.grid, c.time()), this.glideFrom.beat, this.glideFrom.beat + (this.glideFrom.climb || 32));
       if (c.p.tempo !== this.glideFrom.last) this.glideFrom = null; // you moved the tempo: keep yours
-      else { c.set('tempo', this.glideFrom.tempo + (1 - this.glideFrom.tempo) * ease(p), 'auto'); this.glideFrom.last = c.p.tempo; if (p >= 1) this.glideFrom = null; }
+      else { c.set('tempo', this.glideFrom.tempo + (1 - this.glideFrom.tempo) * (this.glideFrom.climb ? p : ease(p)), 'auto'); this.glideFrom.last = c.p.tempo; if (p >= 1) this.glideFrom = null; }
+      if (this.glideFrom?.climb) return; // what comes next is chosen once it is up to speed
     }
     if (!this.next) {
       const t = await this.choose();
@@ -517,18 +549,18 @@ export class AutoDJ {
     const n0 = this.next, plan = this.plan, now = this.engine.ctx.currentTime;
     const left = (plan.start - c.time(now)) / (c.state.rate || 1), beat = 60 / c.bpm;
     if (left < -0.5 && !c.state.free && !c.state.loop) { if (this.trial) this.setEnabled(false); else { this.plan = null; this.way = null; this.makePlan(); if (this.plan && this.plan.start < c.time()) this.makePlan(true); } return; } // you jumped past the planned start: plan again from here, by the same rules; at once only when there is no place left
-    if (plan.type === 'echo' && this.opts.style !== 'echo') { // the two can't overlap at all (tempos too far apart, or no room): no echo then, the old song sweeps away over its last two bars
+    if (plan.type === 'echo' && this.opts.style !== 'echo' && !plan.into) { // the two can't overlap at all (tempos too far apart, or no room): no echo then, the old song sweeps away over its last two bars
       const r = ramp(-left, -8 * beat, -0.1 * beat); if (r > 0 || this.sweeping) { this.auto(c, 'filter', 0.6 * ease(r)); this.auto(c, 'vol', (1 - ramp(r, 0.3, 1)) ** 0.7); this.sweeping = r > 0; }
     } else if (plan.type === 'echo' && left < 4 * beat && !c.p.echo) { this.auto(c, 'echo.beats', 0.75); this.auto(c, 'echo.amt', 0.7); this.auto(c, 'echo', true); }
     if (plan.type === 'mashup' && left < 90) this.guest.want(plan.over === 'from' ? c : n0);
     const home = c.id ? 1 : -1; // if you left the crossfader part-way, slide it back before the next track enters
     if (left < 8 * beat && this.engine.cross !== home) { const gap = home - this.engine.cross; this.engine.setCross(Math.abs(gap) < 0.02 ? home : this.engine.cross + gap * 0.04, 'auto'); }
     if (left < 0.15 && !c.state.loop && !c.state.free && !c.rolling) {
-      this.note?.({ mix: c.track.title, into: n0.track.title, how: plan.touch || (plan.type === 'echo' && this.opts.style !== 'echo' ? 'gap' : plan.type), heard: leaving(c.track) ? Math.round((this.heard + heardFrom(plan, c.track.a) - this.rep.x) * 10) / 10 : 'no drop', bar: Math.round(this.rep.x), drop: leaving(c.track)?.second ?? null, by: plan.asap ? (this.pressed ? 'mix now' : 'late') : 'plan' }); this.pressed = false;
+      this.note?.({ mix: c.track.title, into: n0.track.title, how: plan.touch || (plan.type === 'echo' && this.opts.style !== 'echo' && !plan.into ? 'gap' : plan.type), heard: leaving(c.track) ? Math.round((this.heard + heardFrom(plan, c.track.a) - this.rep.x) * 10) / 10 : 'no drop', bar: Math.round(this.rep.x), drop: leaving(c.track)?.second ?? null, by: plan.asap ? (this.pressed ? 'mix now' : 'late') : 'plan' }); this.pressed = false;
       const n = this.next, side = n.id ? 1 : -1;
-      if (plan.type !== 'echo') { n.set('tempo', matchRatio(n.grid.bpm, c.bpm), 'auto'); }
+      if (plan.type !== 'echo') { n.set('tempo', plan.type === 'climb' ? c.bpm / 2 / n.grid.bpm : matchRatio(n.grid.bpm, c.bpm), 'auto'); }
       this.held.clear(); this.phase = 'mix'; this.glideFrom = null; this.x0 = this.engine.cross; this.x1 = side;
-      if (['mashup', 'bass', 'filter'].includes(plan.type)) this.mash(0);
+      if (['mashup', 'bass', 'filter', 'climb'].includes(plan.type)) this.mash(0);
       if (plan.type === 'lift') { plan.from = c.p.tempo; plan.to = c.p.tempo / matchRatio(n.grid.bpm, c.bpm); }
       const from = { at: now + Math.max(0, left) + Math.max(0, -plan.inPos) / n.p.tempo, pos: Math.max(0, plan.inPos) + Math.max(0, -left) * n.p.tempo }; // a file can start just after its first bar line
       n.play(from);
@@ -536,7 +568,7 @@ export class AutoDJ {
         const at = now + Math.max(0, left);
         if (plan.over === 'from') this.guest.start(c, { at, pos: c.time(at), share: 0, voice: 1, by: plan.start + (0.8 * 240) / c.grid.bpm }); else this.guest.start(n, from);
       }
-      n.sync = plan.type !== 'echo';
+      n.half = plan.type === 'climb'; n.sync = plan.type !== 'echo';
       this.changed();
     }
   }
@@ -577,12 +609,13 @@ export class AutoDJ {
   }
 
   finish(keepOld) {
+    const climbed = !keepOld && this.plan.type === 'climb';
     const [stay, go] = keepOld ? [this.cur, this.next] : [this.next, this.cur];
     if (this.guest.owner === go) this.guest.stop();
     if (go.playing) go.pause();
     go.sync = stay.sync = false; stay.pushRate();
     if (this.plan.type === 'lift' && !keepOld && Math.abs(stay.p.tempo - 1) < 0.002) stay.set('tempo', 1, 'auto');
-    for (const k of [...(['mashup', 'bass', 'filter'].includes(this.plan.type) ? ['trim'] : []), 'lo', 'mid', 'hi', 'filter', 'vol', 'echo', 'reverb']) this.auto(stay, k, DEFAULTS[k]);
+    for (const k of [...(['mashup', 'bass', 'filter', 'climb'].includes(this.plan.type) ? ['trim'] : []), 'lo', 'mid', 'hi', 'filter', 'vol', 'echo', 'reverb']) this.auto(stay, k, DEFAULTS[k]);
     this.reset(go);
     if (this.plan.type === 'mashup' || this.plan.hush) for (const k of ['vocals', 'inst', 'beats']) { this.auto(stay, k, k === 'vocals' && this.guest.owner === stay ? this.guest.sing(1) : 1); go.set(k, 1, 'auto'); }
     if (this.guest.owner) this.guest.mirror(); this.guest.release(); // back to its own deck between two lines
@@ -592,7 +625,7 @@ export class AutoDJ {
     if (!keepOld && this.way) { const w = this.way; this.ways = [...this.ways, [w.key, w.move]].slice(-6); this.pairs.delete(w.pairKey); this.pairs.set(w.pairKey, w.key); if (this.pairs.size > 400) this.pairs.delete(this.pairs.keys().next().value); }
     this.way = null;
     if (!keepOld) { this.startedAt = stay.time(); this.remember(stay.track); }
-    this.glideFrom = stay.p.tempo !== 1 ? { beat: beatAt(stay.grid, stay.time()), tempo: stay.p.tempo, last: stay.p.tempo } : null;
+    this.glideFrom = stay.p.tempo !== 1 ? { beat: beatAt(stay.grid, stay.time()), tempo: stay.p.tempo, last: stay.p.tempo, ...(climbed && { climb: climbBeats(stay.bpm, stay.grid.bpm) }) } : null;
     if (this.trial) this.setEnabled(false);
     this.changed();
   }
