@@ -45,7 +45,7 @@ The first kick and the end of the intro come from the kick itself (`kickRuns` in
 - **Slow trade of the lows:** the two basses trade places over four bars.
 - **Filter sweep:** the old song thins out through its filter.
 - **Filter pass:** the new song plays muffled under the old one, takes over the bass, then opens up as the old one is gone.
-- **Bass swap and echo tail:** the old song fades into its own echo.
+- **Bass swap and echo tail:** the old song fades into its own echo. Only when somebody sings during the transition.
 - **Echo out:** the new song comes in as ever, the old one keeps its fader and filter where they are, and at the end it is cut and only its echo rings on. Half the time when somebody sings during the transition, and never otherwise; not when the new song doesn't come in at 64.
 
 Songs whose tempos are too far apart to run together don't overlap: the old one sweeps away over two bars, then the new one starts.

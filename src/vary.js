@@ -25,7 +25,7 @@ export function waysOf(o, plan, follows) {
   // The same moment, another hand-over: what happens with the lows, the filter and the echo.
   const touches = () => {
     if (style !== 'auto' || !['bass', 'filter'].includes(usual.type) || usual.hush?.on > usual.bars - 1) return;
-    for (const [touch, weight] of [['lows', usual.clash <= 2 ? 1 : 0], ['pass', 0.9], ['wash', 0.8]]) if (weight) out.push({ key: touch, move: touch, weight, plan: { ...usual, touch } });
+    for (const [touch, weight] of [['lows', usual.clash <= 2 ? 1 : 0], ['pass', 0.9], ['wash', usual.sung ? 0.8 : 0]]) if (weight) out.push({ key: touch, move: touch, weight, plan: { ...usual, touch } });
   };
   // The user's rule: when somebody sings during the transition, half the time it ends in an echo out (`half`). For those songs only, and only when the new song comes in at its time, 64 beats
   // into the second drop. Two voices that would clash and can't be taken out yet are kept apart by a filter pass the other times.

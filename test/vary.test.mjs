@@ -39,7 +39,8 @@ test('variety: opens with another calm song, and picks other songs that are just
 test('variety: the lows, the filter and the echo are used in turn, and no hand-over comes twice in a row', () => {
   const a = song(), b = song(), d = dj([a, b]), o = args(a, b, { mash: false }), seen = {}; let was = null, twice = 0;
   for (let i = 0; i < 200; i++) { const p = d.wayFor(o), m = p.touch || p.type; seen[m] = (seen[m] || 0) + 1; twice += m === was; was = m; d.ways = [...d.ways, [d.way.key, d.way.move]].slice(-6); d.way = null; }
-  for (const m of ['bass', 'filter', 'lows', 'pass', 'wash']) assert.ok(seen[m] >= 15, JSON.stringify(seen)); assert.ok(twice < 20, `twice in a row ${twice}`);
+  assert.ok(!seen.wash && !seen.echo, 'no echo of any kind without vocals'); assert.ok(waysOf(o, (x) => ({ ...planMix(x), sung: true }), follows).some((w) => w.plan.touch === 'wash'));
+  for (const m of ['bass', 'filter', 'lows', 'pass']) assert.ok(seen[m] >= 15, JSON.stringify(seen)); assert.ok(twice < 20, `twice in a row ${twice}`);
 });
 
 test('variety: an echo out half the time when somebody sings during the transition, and never otherwise', () => {
