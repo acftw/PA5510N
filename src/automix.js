@@ -95,10 +95,12 @@ export function planMix(o) {
   const p = planOnce(o), { from, to, asap } = o; if (!p) return null; if (p.lost || follows(p, from, to) || from.mixOut != null || to.mixIn != null) return p; // your own markers win
   // A buildup would play over something that isn't one. Mix a little earlier or later, or over fewer bars.
   const w = !asap && !o.maxPlay && leaving(from), off = (q) => { const b = ((q.start - from.a.offset) * from.a.bpm) / 240; return w && (b < w.from - 0.6 || (w.ok && b > w.to + 0.6)); }; // never before its time in the second drop, nor after
-  const most = p.bars, sizes = [most, most / 2].filter((b) => b >= 4), late = w?.ok ? [0, 4, 8] : asap ? [0, 1, 2, 4, 8] : [0, -4, 4, -8, 8, -12, 12, -16, 16, -24, 24, -32];
+  const most = p.bars, sizes = [most, most / 2].filter((b) => b >= 4), late = w?.ok ? [0, 4, 8] : asap ? [0, 4, 8] : [0, -4, 4, -8, 8, -12, 12, -16, 16, -24, 24, -32];
   for (const [bars, nudge] of w?.ok ? late.flatMap((n) => sizes.map((b) => [b, n])) : sizes.flatMap((b) => late.map((n) => [b, n]))) { const q = planOnce({ ...o, style: p.type, bars, nudge }); if (q?.type === p.type && !off(q) && follows(q, from, to)) return q; }
   return planOnce({ ...o, style: 'echo' }); // no such place: let the old song go before the new one comes in, so nothing overlaps
 }
+/** The next bar a phrase starts on: where "Mix now" mixes. Counted from the song's drops, else from its first bar. */
+function onPhrase(track, x) { const ph = (dropsOf(track)[0] ?? track.a.phrase) % 4, last = lastBar(track); for (const n of [8, 4]) { const p = n === 8 ? (dropsOf(track)[0] ?? track.a.phrase) % 8 : ph, b = Math.ceil((x + 0.25 - p) / n) * n + p; if (b + 8 <= last) return b; } return Math.ceil(x + 0.25); }
 /** The bar of the old song (`a`) where the new one is first heard. */
 export const heardFrom = (p, a) => ((p.start - a.offset) * a.bpm) / 240 + (p.pre || 0) + (p.type === 'mashup' ? LEAD : 0);
 /** Does this blend keep the rule: a buildup only over a buildup? */
@@ -106,8 +108,8 @@ export function follows(p, from, to) {
   if (p.type !== 'bass' && p.type !== 'filter') return true;
   const at = (t, a) => Math.round(((t - a.offset) * a.bpm) / 240); const pre = p.pre || 0; return buildsAgree(from, at(p.start, from.a) + pre, to, at(p.inPos, to.a) + pre, Math.min(p.cut ?? p.bars, p.bars - 1) - pre); // what is not heard yet doesn't count
 }
-function planOnce({ from, to, now, tempo, key, bars = 16, style = 'auto', maxPlay = 0, startedAt = 0, asap = false, matchKey = true, split = true, nudge = 0, short = false, leave = null, land: section = null, spot = 0 }) { // `leave`, `section`: the bar of the old and the new song to hand over at, instead of the usual ones
-  if ((style === 'vocal' || (style === 'auto' && !switches(from.a, to.a))) && split && !asap && from.mixOut == null && to.mixIn == null) {
+function planOnce({ from, to, now, tempo, key, bars = 16, style = 'auto', maxPlay = 0, startedAt = 0, asap = false, matchKey = true, split = true, nudge = 0, short = false, leave = null, land: section = null, spot = 0, mash = true }) { // `leave`, `section`: the bar of the old and the new song to hand over at, instead of the usual ones
+  if ((style === 'vocal' || (style === 'auto' && mash && !switches(from.a, to.a))) && split && !asap && from.mixOut == null && to.mixIn == null) {
     const v = planEntry({ from, to, now, tempo, key, matchKey, after: maxPlay ? startedAt + maxPlay * tempo : null }); if (v) return v;
   }
   if (style === 'vocal') style = 'auto';
@@ -134,7 +136,7 @@ function planOnce({ from, to, now, tempo, key, bars = 16, style = 'auto', maxPla
   const short8 = shortDrop(from), last8 = (style === 'auto' || style === 'echo') && !asap && !maxPlay && !nudge && leave == null && from.mixOut == null && short8 !== null ? short8 : undefined; if (last8 !== undefined) type = 'echo';
   if (type === 'echo') bars = 4;
 
-  const barOf = (t) => (t - g.offset) / bar, soonest = Math.ceil(barOf(now) + 0.25), intro = to.mixIn == null && section == null && type !== 'echo' ? introOf(to) : null; // read how the new song opens before deciding how to bring it in
+  const barOf = (t) => (t - g.offset) / bar, soonest = asap ? onPhrase(from, barOf(now)) : Math.ceil(barOf(now) + 0.25), intro = to.mixIn == null && section == null && type !== 'echo' ? introOf(to) : null; // read how the new song opens before deciding how to bring it in
   if (intro && !short && (bars === 16 || blendFor(intro, bars) < bars)) bars = blendFor(intro, bars);
   const endBar = lastBar(from), drop = (intro || (to.mixIn == null && section == null && type !== 'echo')) && !asap && !maxPlay && !nudge && leave == null && from.mixOut == null ? dropMixes(from, to, intro || openingOf(to), soonest) : [], way = drop[Math.min(spot, drop.length - 1)]; // everything is over before the old song's beat stops
   if (spot && !drop[spot]) return null;
@@ -195,7 +197,7 @@ const twins = (a, b) => (a.copyOf || a.id) === (b.copyOf || b.id) || shares(a, b
 const ENOUGH = 15; // this many analysed songs must be left to choose from
 const RECENT = 6 * 3600e3; // how long a song counts as just played
 export class AutoDJ {
-  opts = { bars: 16, style: 'auto', maxPlay: 0, matchKey: true, glide: true, variety: true, feature: true };
+  opts = { bars: 16, style: 'auto', maxPlay: 0, matchKey: true, glide: true, variety: true, feature: true, mash: true }; // `mash`: may it put one song's voice over another by itself, when the style is left to it?
   rand = Math.random;
   ways = []; // how the latest mixes went: [key, move]
   pairs = new Map(); // 'song>song' -> how that pair was mixed last time
@@ -433,7 +435,7 @@ export class AutoDJ {
   voices = async () => new Set();
   /** Is there a song whose voice would sound good over the one playing? Then line it up on the vocal deck, once the song has been split. */
   async lookForVoice() {
-    const c = this.cur, t = c.track, f = this.feature; if (!this.opts.feature || this.trial || this.looking || (this.lookedAt === t.id && !this.again(c)) || !['auto', 'mashup'].includes(this.opts.style) || !this.plan || this.plan.asap || c.parts.state !== 'ready' || !t.map?.tv || !f.free() || this.guest.active || this.guest.loading) return;
+    const c = this.cur, t = c.track, f = this.feature; if (!this.opts.feature || !(this.opts.mash || this.opts.style === 'mashup') || this.trial || this.looking || (this.lookedAt === t.id && !this.again(c)) || !['auto', 'mashup'].includes(this.opts.style) || !this.plan || this.plan.asap || c.parts.state !== 'ready' || !t.map?.tv || !f.free() || this.guest.active || this.guest.loading) return;
     const room = (wait = 12) => ({ now: Math.max(c.time() + wait * c.p.tempo, this.lookedAt === t.id && this.looks?.after || 0), until: this.plan.start - (6 * 240) / c.grid.bpm }), stale = () => !this.enabled || this.cur !== c || c.track !== t || this.phase !== 'play' || !this.plan || !f.free();
     if (this.lookedAt !== t.id || this.looks?.id !== t.id) this.looks = { id: t.id, n: 0, sung: 0, after: 0 }; this.lookedAt = t.id; this.looking = true; f.missed = null; Object.assign(this.looks, { n: this.looks.n + 1, at: c.time() });
     try {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { partial, bassOf } from '../src/whole.js';
 import { leaving, dropsOf, kickIn, introOf } from '../src/leave.js';
-import { kickAt, kickBar } from '../src/settle.js';
+import { kickRuns, kickBar } from '../src/settle.js';
 import { planMix } from '../src/automix.js';
 import { AutoDJ } from '../src/automix.js';
 import { test } from './harness.mjs';
@@ -33,7 +33,9 @@ test('leave: the mix starts 64 beats after the second drop, never more than 96; 
 });
 test('first kick: found in the waveform, and it is the first beat of the mix', () => {
   const wave = (first) => { const low = new Uint8Array(150 * 240).fill(8); for (let b = first * 4; b < 500; b++) for (let i = 0; i < 18; i++) { const j = Math.round(b * 0.46875 * 150) + i; if (j < low.length) low[j] = 200 - i * 9; } return [low, low, low]; }, a = song({ a: { end: 230 } }).a;
-  for (const k of [0, 4, 8, 16]) assert.equal(kickBar({ ...a, kick: kickAt(a, wave(k)) }), k); assert.equal(kickAt(a, [new Uint8Array(36000)]), null);
+  for (const k of [0, 4, 8, 16]) assert.equal(kickBar({ ...a, kick: kickRuns(a, wave(k))[0][0] }), k); assert.deepEqual(kickRuns(a, [new Uint8Array(36000)]), []);
+  const gap = wave(8); for (const p of gap) p.fill(8, Math.round(24 * BAR * 150), Math.round(40 * BAR * 150)); const runs = kickRuns(a, gap).map((r) => r.map((t) => Math.round(t / BAR))); assert.deepEqual(runs.slice(0, 1), [[8, 24]]); assert.equal(runs[1][0], 40);
+  const cut = introOf(song({ a: { kick: 8 * BAR, kicks: [[8 * BAR, 24 * BAR]], introEnd: 40 * BAR } })); assert.deepEqual([cut.from, cut.end, cut.bars], [8, 24, 16], 'the intro is over where its kick stops');
   assert.equal(kickBar({ ...a, kick: 7.5 * BAR }), 8); assert.equal(kickBar({ ...a, kick: 8.25 * BAR }), 8);
   const from = song(), key = from.a.key; for (const [k, intro] of [[0, 32], [8, 8], [16, 40]]) for (const bars of [8, 16, 32]) { const to = song({ a: { kick: k * BAR, introEnd: intro * BAR } }), p = planMix({ from, to, now: 5, tempo: 1, key, bars }); assert.equal(p.inPos, k * BAR); assert.equal(Math.round(p.start / BAR) % 4, 0); }
   assert.equal(kickIn(song({ a: { kick: 40 * BAR } })), null, 'the beat only comes with the drop');
@@ -44,4 +46,9 @@ test('asked for: a song you named is played although it has one drop, and its dr
   const dj = new AutoDJ({ decks: [], addEventListener() {} }, lib); dj.sleep = async () => {}; dj.cur = { track: all[0], bpm: 128, key: all[0].a.key }; dj.played = all.slice(0, 4).map((t) => t.id); assert.notEqual((await dj.pick())?.id, one.id, 'not by itself');
   dj.always = new Set([one.id]); assert.equal((await dj.pick()).id, one.id); dj.played.push(one.id); assert.notEqual((await dj.pick()).id, one.id, 'once, then others again');
   const p = planMix({ from: one, to: all[1], now: 5, tempo: 1, key: one.a.key, bars: 16, style: 'auto' }), d = dropsOf(one).pop(); assert.equal(p.type, 'echo'); assert.ok(p.start / (240 / 112) >= d + 7, `${p.start / (240 / 112)} after ${d}`);
+});
+
+test('"Mix now" waits for the next 8-bar line and starts the new song on its first kick', () => {
+  const from = song({ a: { builds: builds(40, 88) } }), to = song({ a: { kick: 8 * BAR, kicks: [[8 * BAR, 40 * BAR]] } });
+  for (const at of [50.2, 57, 63.9, 95]) { const p = planMix({ from, to, now: at * BAR, tempo: 1, key: from.a.key, asap: true }); assert.equal((Math.round(p.start / BAR) - 40) % 8, 0); assert.ok(p.start > at * BAR); assert.equal(p.inPos, 8 * BAR); }
 });

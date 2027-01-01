@@ -69,6 +69,7 @@ export function introOf(track) {
   const from = kickIn(track); if (from === null) return null;
   const secs = sectionsOf(track), next = [], add = (bar, then) => bar !== undefined && next.push({ bar, then });
   add(breakBars(track.a).find((b) => b >= from + 4), 'breakdown'); add(dropsOf(track).find((b) => b >= from + 8), 'drop');
+  const g = track.a, stop = g.kicks?.length ? Math.round(((g.kicks[0][1] - g.offset) * g.bpm) / 240) : null; if (stop !== null && stop < lastBar(track) - 8) add(stop, 'breakdown'); // its kick stops there, whatever else goes on
   if (secs) { const s = secs.find((x) => x.bar + x.bars > from + 4 && x.sung >= 0.35), at = s && (s.vocal != null ? Math.round(((s.vocal - track.a.offset) * track.a.bpm) / 240) : s.bar); if (s) add(Math.max(from, Math.abs(at - s.bar) <= 1 ? s.bar : at), 'vocals'); add(secs.find((x) => x.bar >= from + 8 && x.name === 'Break')?.bar, 'breakdown'); }
   const first = next.sort((x, y) => x.bar - y.bar)[0] || { bar: Math.max(from + 8, Math.round(((track.a.introEnd - track.a.offset) * track.a.bpm) / 240)), then: 'song' }, bars = first.bar - from; if (bars < 4) return null;
   return { from, end: first.bar, bars, then: first.then, extended: bars >= 15 };

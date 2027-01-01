@@ -38,6 +38,10 @@ Jump about in a song and the mix is planned again from there, by the same rule. 
 
 **Cue points (hard rule):** a song comes in on its first beat (the first kick of its intro), or now and then where its vocals start. Nowhere else.
 
+The first kick and the end of the intro come from the kick itself (`kickRuns` in `src/settle.js`): every stretch where a loud thump lands on the beat. The intro runs from the first kick until the kick stops, a voice comes in, a buildup starts or the drop lands.
+
+**No mashing by itself:** when the style is left to Auto DJ, songs come in on their intro. Turn on "Mash songs by itself" in Settings to let it lay one song's vocals over another. "Mix now" waits for the next 8-bar line (up to about 15 seconds) and starts the new song on its first kick.
+
 **No vocals over a drop (hard rule):** another song's voice is never heard over a drop, on the vocals deck, in a mashup or in a blend.
 
 Every transition is written to `library/health.log`.

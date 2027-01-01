@@ -4,7 +4,7 @@
 //  - analysis runs on several threads, visible tracks first, and steps back while music is playing
 // Everything stays on this computer (IndexedDB).
 import { bassOf } from './whole.js';
-import { apply, kickAt, beatStop, dropRuns, snug, SETTLED } from './settle.js';
+import { apply, kickRuns, beatStop, dropRuns, snug, SETTLED } from './settle.js';
 import { outline, repeats } from './alike.js';
 import { isAiff, decodeAiff, readTags, readCover } from './formats.js';
 
@@ -144,7 +144,7 @@ export class Library extends EventTarget {
       Object.assign(t, readTags(bytes, t.file));
       const { channels: [L, R], sr } = await this.samples(bytes);
       const r = await new Promise((ok, no) => { this.waiting.set(t.id, { ok, no }); this.idle.pop().postMessage({ id: t.id, L, R, sr }, R ? [L.buffer, R.buffer] : [L.buffer]); });
-      peaks = r.peaks; delete r.peaks; t.a = r; if (peaks?.[0]?.length) { r.bass = bassOf(peaks); r.kick = kickAt(r, peaks); r.stop = beatStop(r, peaks); snug(r, peaks); r.drops = dropRuns(r, peaks); }
+      peaks = r.peaks; delete r.peaks; t.a = r; if (peaks?.[0]?.length) { r.bass = bassOf(peaks); r.kicks = kickRuns(r, peaks); r.kick = r.kicks[0]?.[0] ?? null; r.stop = beatStop(r, peaks); snug(r, peaks); r.drops = dropRuns(r, peaks); }
       t.found = { bpm: r.bpm, offset: r.offset, key: r.key };
     } catch (e) { t.error = /decod/i.test(e.message) ? "This browser can't read this file" : e.message; }
     t.status = null;
@@ -202,7 +202,7 @@ export class Library extends EventTarget {
     const todo = this.tracks.filter((t) => t.a && t.a.duration >= SAMPLE); let n = 0;
     for (let i = 0; i < todo.length; i += 10) {
       const done = []; for (const t of todo.slice(i, i + 10)) {
-        let hit = false; if (t.a.bass == null || t.a.kick === undefined || t.a.stop == null || !t.a.drops || !t.a.snug) { const p = await this.peaks(t).catch(() => null); if (p?.[0]?.length) { t.a.bass = bassOf(p); t.a.kick = kickAt(t.a, p); t.a.stop = beatStop(t.a, p); if (!t.a.snug) { const f = t.found, mine = f && (f.offset !== t.a.offset || f.bpm !== t.a.bpm); if (mine) t.a.snug = 1; else { const d = snug(t.a, p); if (d && f) f.offset = t.a.offset; } } t.a.drops = dropRuns(t.a, p); hit = true; } }
+        let hit = false; if (t.a.bass == null || !t.a.kicks || t.a.stop == null || !t.a.drops || !t.a.snug) { const p = await this.peaks(t).catch(() => null); if (p?.[0]?.length) { t.a.bass = bassOf(p); t.a.kicks = kickRuns(t.a, p); t.a.kick = t.a.kicks[0]?.[0] ?? null; t.a.stop = beatStop(t.a, p); if (!t.a.snug) { const f = t.found, mine = f && (f.offset !== t.a.offset || f.bpm !== t.a.bpm); if (mine) t.a.snug = 1; else { const d = snug(t.a, p); if (d && f) f.offset = t.a.offset; } } t.a.drops = dropRuns(t.a, p); hit = true; } }
         if ((cue(t) || hit) && this.byId.has(t.id)) done.push(t);
       }
       if (done.length) { n += done.length; const tx = this.db.transaction('tracks', 'readwrite'); for (const t of done) tx.objectStore('tracks').put(this.row(t)); await finished(tx).catch(() => {}); await rest(); }
