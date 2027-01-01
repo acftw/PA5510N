@@ -489,6 +489,8 @@ const watchStudy = () => study.watch((performance.now() - touched) / 1000);
 const study = new Study(lib, { sleep, hold, urgent: () => preparing() || windows.preparing, learn: (t) => studySong(t, () => lib.audio(t).then((r) => r.buffer), () => engine.decks.some((d) => d.track === t), () => learned(t), true), voices: voicesAtHand,
   busy: () => (engine.decks.some((d) => d.playing) || windows.playing ? 'paused while music plays' : preparing() ? 'getting your song ready first' : performance.now() - touched < QUIET * 1000 ? 'waiting while you use the app' : ''),
   power: async () => { const b = await navigator.getBattery?.().catch(() => null); return b ? { charging: b.charging, level: b.level } : null; } });
+// First the songs asked for, then the ones Auto DJ could play, so that it soon knows their drops for sure.
+study.first = (left) => left.find((t) => auto.always.has(t.id)) || left.find((t) => !auto.out(t) && leaving(t)?.ok);
 const studyBox = h('div', { id: 'study' });
 function renderStudy() {
   const c = study.counts(), on = study.on, left = study.left(), hours = left && (left > 5400 ? `about ${Math.round(left / 3600)} h left` : `about ${Math.max(1, Math.round(left / 60))} min left`), done = c.done + c.failed >= c.all;

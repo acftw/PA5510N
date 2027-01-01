@@ -33,7 +33,7 @@ test('second drop: nothing of the new song is heard before 64 beats into it, wha
   }
 });
 test('second drop: a song that is over sooner is left as late as a mix fits, and the mix is over before the beat stops', () => {
-  for (const [end, t] of [[160, 104], [120, 104], [112, 104], [108, 96]]) { const [from, to] = two(end, 32), p = go(from, to); assert.equal(at(p.start) + p.pre, t, `ends at ${end}`); assert.ok(at(p.start) + p.bars <= end); }
+  for (const [end, t] of [[160, 104], [120, 104], [112, 104], [108, 104]]) { const [from, to] = two(end, 32), p = go(from, to); assert.equal(at(p.start) + (p.pre || 0), t, `ends at ${end}`); assert.ok(at(p.start) + p.bars <= end); }
   const [from, to] = two(240, 32, { mixOut: 60 * BAR }); assert.equal(at(go(from, to).start), 60, 'your own marker wins'); assert.equal(leaving(song()), null);
 });
 /** A deck and an Auto DJ, without sound, to play a song against the clock. */
@@ -71,4 +71,15 @@ test('second drop, hard rule: 96 beats of intro start as it lands, 128 start 32 
   assert.deepEqual([16, 24, 32].map((n) => when({ breaks: breaks(n) })), [8, 0, -8]); assert.deepEqual([15, 23, 31].map((n) => when({ breaks: breaks(n) })), [8, 0, -8]);
   assert.equal(when({ builds: builds(24), breaks: [] }), 8, '64 beats, then its buildup'); assert.equal(when({ builds: builds(40), breaks: [] }), -8);
   const late = planMix({ from, to: song({ kick: 0, breaks: breaks(32) }), now: 85 * BAR, tempo: 1, key: from.a.key, bars: 16 }); assert.equal(at(late.start) + late.pre, 104, 'chosen too late for that: still heard on time');
+});
+
+test('hard rule: it also holds when you jump about in the song', async () => {
+  // where you jump to, and the bar the next song must be heard from: 64 beats into the drop (bar 88), or 96 when that has passed
+  for (const [to, want] of [[70, 104], [80, 104], [84, 104], [89, 104], [92, 104], [97, 104], [102, 104], [106, 112]]) {
+    const s = stage(...songs(240)); await play(s, 88, { 20: to }); assert.ok(s.dj.told, `to ${to}: a mix`); assert.equal(Math.round(heardFrom(s.dj.plan, s.c.track.a)), want, `jumped to bar ${to}`); assert.equal(s.dj.told.by, 'plan');
+  }
+  const twice = stage(...songs(240)); await play(twice, 88, { 20: 60, 30: 95, 31: 98 }); assert.equal(Math.round(heardFrom(twice.dj.plan, twice.c.track.a)), 104, 'jumped three times');
+});
+test('hard rule: a drop with hardly anything after it still plays its 64 beats, then echoes out, whatever the variety', () => {
+  for (const end of [105, 106, 108, 110]) { const [from, to] = two(end, 32); for (const w of waysOf({ from, to, now: 5, tempo: 1, key: from.a.key, bars: 16, style: 'auto', split: false }, planMix, follows)) { assert.equal(w.plan.type, 'echo', `ends at ${end}`); assert.equal(at(w.plan.start), 104); } }
 });

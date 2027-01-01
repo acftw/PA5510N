@@ -12,7 +12,7 @@ import { DEFAULTS, EFFECTS } from './engine.js';
 import { Guest } from './guest.js';
 import { Feature, planFeature, voicesFor } from './feature.js';
 import { partial } from './whole.js';
-import { leaving, introOf, blendFor, lastBar, dropMixes, openingOf, cuesOf, inDrop, onCue, dropsOf } from './leave.js';
+import { leaving, introOf, blendFor, lastBar, dropMixes, openingOf, cuesOf, inDrop, onCue, dropsOf, shortDrop, USUAL } from './leave.js';
 
 const ease = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 const ramp = (p, a, b) => clamp((p - a) / (b - a), 0, 1);
@@ -131,7 +131,7 @@ function planOnce({ from, to, now, tempo, key, bars = 16, style = 'auto', maxPla
   }
   let type = far ? 'echo' : style !== 'auto' ? style : clash > 2 ? 'filter' : 'bass';
   // Its beat stops soon after its only drop: no room for a blend. The drop is heard on its own, then it echoes out.
-  const last8 = (style === 'auto' || style === 'echo') && !asap && !maxPlay && !nudge && leave == null && from.mixOut == null && !leaving(from) ? dropsOf(from).pop() : undefined; if (last8 !== undefined) type = 'echo';
+  const short8 = shortDrop(from), last8 = (style === 'auto' || style === 'echo') && !asap && !maxPlay && !nudge && leave == null && from.mixOut == null && short8 !== null ? short8 : undefined; if (last8 !== undefined) type = 'echo';
   if (type === 'echo') bars = 4;
 
   const barOf = (t) => (t - g.offset) / bar, soonest = Math.ceil(barOf(now) + 0.25), intro = to.mixIn == null && section == null && type !== 'echo' ? introOf(to) : null; // read how the new song opens before deciding how to bring it in
@@ -147,7 +147,7 @@ function planOnce({ from, to, now, tempo, key, bars = 16, style = 'auto', maxPla
     if (maxPlay) start = Math.min(start, Math.round(barOf(startedAt + maxPlay * tempo)));
     if (leave != null && type !== 'echo') { start = off ? leave : leave - bars / 2; if (start < soonest) return { type, bars, start: 0, inPos: 0, lost: true }; }
     else if (from.mixOut == null) { const ph = off ? off.second % 4 : SA ? SA.reduce((p, s) => (s.bar <= start ? s.bar : p), 0) % 4 : g.phrase % 4; start = Math.floor((start - ph) / 4) * 4 + ph; } // land on a phrase
-    if (last8 !== undefined) start = Math.min(last8 + 8, endBar - 1); // 32 beats of it
+    if (last8 !== undefined) start = Math.min(last8 + USUAL, endBar - 1); // 64 beats of it, or as many as there are
     start = Math.max(start, soonest);
   }
   if (nudge && (start += nudge) < soonest) return null;
@@ -179,18 +179,20 @@ function planOnce({ from, to, now, tempo, key, bars = 16, style = 'auto', maxPla
       inPos = h.offset + cue * hbar;
     }
     const b1 = Math.round(barIn(inPos)); cut = breakBars(h).map((b) => b - b1).find((b) => b >= (genre ? bars : half) && b <= bars) ?? null;
-    if (split && from.map && to.map) { // never two singers: the new one waits for the change, and the old one stops there
+    if (from.map && to.map) { // never two singers: the new one waits for the change, and the old one stops there
       const A = barsOf(from).sung, B = barsOf(to).sung, b0 = Math.round(barIn(inPos)), both = (a, z) => { for (let i = a; i < z; i++) if (A[start + i] > 0.25 && B[b0 + i] > 0.25) return true; return false; }, heard = way ? way.from - way.start : 0;
       const over = (X, x0, song, y0, a) => { for (let i = Math.floor(a); i < bars; i++) if (X[x0 + i] > 0.05 && inDrop(song, y0 + i)) return true; return false; }; // nor a voice over the other song's drop
       hush = { from: both(Math.round(half), bars) || over(A, start, to, b0, half), to: both(heard, Math.round(half)) || over(B, b0, from, start, heard) };
-      if (hush.to) { let k = half; for (let i = Math.ceil(half); i < bars; i++) if (inDrop(from, start + i)) k = i + 1; const t = inPos + k * hbar, x = wayIn(to, t, inPos + bars * hbar); hush.on = x === null ? k : (x - inPos) / hbar; } // on a whole line, not the middle of one
-      if (hush.from) { const x = wayOut(from, g.offset + (start + half - 1) * bar, g.offset + (start + half) * bar); hush.off = x === null ? half : (x - g.offset) / bar - start; }
+      if (!split) { if ((hush.from || hush.to) && !asap) return planOnce({ from, to, now, tempo, key, style: 'echo', maxPlay, startedAt, matchKey, split }); hush = undefined; } // the voices can't be taken out before both songs are split: then nothing may overlap
+      if (hush?.to) { let k = half; for (let i = Math.ceil(half); i < bars; i++) if (inDrop(from, start + i)) k = i + 1; const t = inPos + k * hbar, x = wayIn(to, t, inPos + bars * hbar); hush.on = x === null ? k : (x - inPos) / hbar; } // on a whole line, not the middle of one
+      if (hush?.from) { const x = wayOut(from, g.offset + (start + half - 1) * bar, g.offset + (start + half) * bar); hush.off = x === null ? half : (x - g.offset) / bar - start; }
     }
   }
-  return { ...(hush && { hush }), ...(cut !== null && { cut }), ...(genre && { genre }), ...(intro && { intro }), ...(way && type !== 'echo' && { spot: way.spot, pre: way.from - way.start, swap: way.swap - way.start }), type, bars, start: g.offset + start * bar, inPos, tempo: type === 'echo' && far ? 1 : ratio, shift, clash };
+  return { ...(hush && { hush }), ...(cut !== null && { cut }), ...(last8 !== undefined && { last: true }), ...(genre && { genre }), ...(intro && { intro }), ...(way && type !== 'echo' && { spot: way.spot, pre: way.from - way.start, swap: way.swap - way.start }), type, bars, start: g.offset + start * bar, inPos, tempo: type === 'echo' && far ? 1 : ratio, shift, clash };
 }
 
 const twins = (a, b) => (a.copyOf || a.id) === (b.copyOf || b.id) || shares(a, b) || sameSong(a, b);
+const ENOUGH = 15; // this many analysed songs must be left to choose from
 const RECENT = 6 * 3600e3; // how long a song counts as just played
 export class AutoDJ {
   opts = { bars: 16, style: 'auto', maxPlay: 0, matchKey: true, glide: true, variety: true, feature: true };
@@ -304,8 +306,10 @@ export class AutoDJ {
     this.fromQueue = false;
     const long = this.library.tracks.filter((t) => t.a && t.a.duration >= SAMPLE), mine = long.filter((t) => !this.out(t)), songs = mine.length > 1 ? mine : long, past = [...this.played].reverse().findIndex((id) => this.always.has(id)), whole = songs.filter((t) => !partial(t)); // never a drum hit, an acapella or a stem as a song
     const wanted = (t) => this.always.has(t.id) && dropsOf(t).length > 0, dropping = whole.filter((t) => leaving(t)?.ok || wanted(t)); // no second drop, or no 64 beats of it before the song is over: such a song only plays when you ask for it
-    const now = this.cur?.track, cued = now?.a && leaving(now) ? dropping.filter((t) => t === now || onCue(now, t)) : []; // songs that can start 32 beats into this one's second drop go first
-    const ready = cued.length > 20 ? cued : dropping.length > 1 ? dropping : whole.length > 1 ? whole : songs, heard = new Set(this.played);
+    // Drops and voices are only known for sure once a song has been analysed; before that the second drop is a guess, and wrong for one song in four. So those go first, while enough of them have rested.
+    const sure = dropping.filter((t) => t.map?.k && leaving(t)?.ok), since0 = Date.now() - RECENT, rest0 = sure.filter((t) => !this.played.includes(t.id) && !this.passed.has(t.id) && !(this.recent.get(t.id) > since0)), base = rest0.length >= ENOUGH ? sure : dropping;
+    const now = this.cur?.track, cued = now?.a && leaving(now) ? base.filter((t) => t === now || onCue(now, t)) : []; // songs that can start 32 beats into this one's second drop go first
+    const ready = cued.filter((t) => base !== sure || rest0.includes(t)).length > (base === sure ? 5 : 20) ? cued : base.length > 1 ? base : whole.length > 1 ? whole : songs, heard = new Set(this.played);
     // Nothing you heard lately or skipped, nor another copy, remix or edit of it. Only when that leaves nothing, loosen up step by step.
     const late = Date.now() - RECENT, gone = new Set([...heard, ...this.passed, ...[...this.recent].filter(([, at]) => at > late).map(([id]) => id)]), old = [...gone].map((id) => this.library.get(id)).filter(Boolean);
     const free = ready.filter((t) => t !== now && !gone.has(t.id) && !this.skipped.has(t.id)); let pool = [], rest = performance.now();
@@ -323,7 +327,7 @@ export class AutoDJ {
     }
     const { bpm, key } = this.cur;
     // The songs you asked for: one of them after every few others, also when its tempo is far off. The rest of the time they are picked like any other.
-    if (this.always.size && (past < 0 ? this.played.length >= 3 : past >= 4)) { const asked = free.filter(wanted); if (asked.length) return asked.sort((a, b) => matchScore(now, bpm, key, a) - matchScore(now, bpm, key, b))[0]; }
+    if (this.always.size && (past < 0 ? this.played.length >= 3 : past >= 4)) { const asked = whole.filter((t) => wanted(t) && t !== now && !gone.has(t.id) && !this.skipped.has(t.id)); if (asked.length) return asked.sort((a, b) => matchScore(now, bpm, key, a) - matchScore(now, bpm, key, b))[0]; }
     const scored = []; let since = performance.now();
     for (const t of pool) {
       const s = this.opts.style === 'mashup' ? mashScore(now, bpm, key, t, { matchKey: this.opts.matchKey }) : matchScore(now, bpm, key, t);
@@ -484,7 +488,7 @@ export class AutoDJ {
     this.lookForVoice();
     const n0 = this.next, plan = this.plan, now = this.engine.ctx.currentTime;
     const left = (plan.start - c.time(now)) / (c.state.rate || 1), beat = 60 / c.bpm;
-    if (left < -0.5 && !c.state.free && !c.state.loop) { if (this.trial) this.setEnabled(false); else this.makePlan(true); return; } // someone jumped past the mix point
+    if (left < -0.5 && !c.state.free && !c.state.loop) { if (this.trial) this.setEnabled(false); else { this.plan = null; this.way = null; this.makePlan(); if (this.plan && this.plan.start < c.time()) this.makePlan(true); } return; } // you jumped past the planned start: plan again from here, by the same rules; at once only when there is no place left
     if (plan.type === 'echo' && left < 4 * beat && !c.p.echo) { this.auto(c, 'echo.beats', 0.75); this.auto(c, 'echo.amt', 0.7); this.auto(c, 'echo', true); }
     if (plan.type === 'mashup' && left < 90) this.guest.want(plan.over === 'from' ? c : n0);
     const home = c.id ? 1 : -1; // if you left the crossfader part-way, slide it back before the next track enters

@@ -57,6 +57,8 @@ export function leaving(track) {
   const to = second + Math.max(8, Math.min(MOST, Math.floor((last - 8 - second) / 8) * 8)), from = Math.min(to, second + USUAL);
   return { second, from, to, at: from, ok };
 }
+/** The bar of the drop it ends on, when its beat stops too soon after that for 64 beats and a blend: it is played for 64 beats, then echoes out. Null when there is room. */
+export function shortDrop(track) { const d = dropsOf(track), x = d[1] ?? d[0]; return x !== undefined && lastBar(track) - x < USUAL + 8 ? x : null; }
 /** The bar of a song's first kick, when that is in its intro: where it is mixed in. Null when the beat only comes with its drop, or late. */
 export function kickIn(track) { const k = kickBar(track.a), drop = dropsOf(track)[0] ?? Infinity; return k !== null && k <= 32 && k + 8 <= drop && !breakBars(track.a).some((b) => b > k && b < k + 4) ? k : null; }
 /**

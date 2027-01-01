@@ -8,7 +8,7 @@ export const VERSION = 2; // goes up when there is more to find out about each s
 export const isDone = (t) => t.studied >= VERSION || !!(t.map?.tv && t.words);
 export const songsIn = (tracks) => tracks.filter((t) => t.a && t.a.duration >= SAMPLE && !t.copyOf && !partial(t)); // no time spent on second copies, acapellas and stems
 /** `voices`: the songs whose voice was kept (a Set). When all songs are done, the ones that were split before voices were kept get theirs. */
-export const nextSong = (tracks, locked = new Set(), voices = null) => { const list = songsIn(tracks).filter((t) => !t.studyError && !(t.link && locked.has(t.link))); return list.find((t) => !isDone(t)) || (voices && list.find((t) => t.words?.length && !voices.has(t.id))); };
+export const nextSong = (tracks, locked = new Set(), voices = null, first = null) => { const list = songsIn(tracks).filter((t) => !t.studyError && !(t.link && locked.has(t.link))); const left = list.filter((t) => !isDone(t)); return first?.(left) || left[0] || (voices && list.find((t) => t.words?.length && !voices.has(t.id))); };
 
 export class Study extends EventTarget {
   state = 'off'; // off | working | waiting (see `why`)
@@ -38,7 +38,7 @@ export class Study extends EventTarget {
       const p = await this.power(), low = p && !p.charging && p.level < LOW, why = low ? 'battery low, plug in to continue' : this.busy();
       if (!this.on) break;
       if (why) { this.tell('waiting', why); await this.sleep(3000); continue; }
-      const t = nextSong(this.lib.tracks, this.lib.locked, await this.voices?.());
+      const t = nextSong(this.lib.tracks, this.lib.locked, await this.voices?.(), this.first);
       if (!t) { this.tell('waiting', this.lib.jobs.size ? 'new songs are being read' : this.lib.tracks.some((x) => x.link && this.lib.locked.has(x.link) && !isDone(x) && x.a?.duration >= SAMPLE) ? 'your music folder needs permission' : 'done'); await this.sleep(5000); continue; }
       this.tell('working', '', t);
       const at = performance.now(); this.lost = 0;

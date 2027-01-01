@@ -22,7 +22,7 @@ const barAt = (t, a) => Math.round(((t - a.offset) * a.bpm) / 240);
  */
 export function waysOf(o, plan, follows) {
   const { from, to, now, startedAt = 0, maxPlay = 0, asap, style = 'auto', split = true, bars = 16 } = o, usual = plan(o), out = [{ key: 'usual', move: usual.entry ? 'entry' : usual.type, weight: usual.type === 'echo' ? 0.2 : 1, plan: usual }];
-  if (asap || from.mixOut != null || to.mixIn != null || usual.type === 'lift' || !['auto', 'bass', 'filter'].includes(style)) return out;
+  if (usual.last || asap || from.mixOut != null || to.mixIn != null || usual.type === 'lift' || !['auto', 'bass', 'filter'].includes(style)) return out;
   if (style === 'auto' && split && !maxPlay && !switches(from.a, to.a)) for (const x of think(o)) if (x.score >= 60 && x.plan.start > now && (!usual.spot || x.plan.verse || x.plan.start + 240 / from.a.bpm > usual.start + (usual.pre * 240) / from.a.bpm)) out.push({ key: x.move, move: x.move, weight: x.score / 75, plan: x.plan });
   const g = from.a, h = to.a, near = usual.clash <= 2, types = style !== 'auto' ? [style] : near ? ['bass', 'filter'] : ['filter'], lengths = style === 'auto' ? [bars, bars / 2, bars * 2].filter((b) => b >= 8 && b <= 32) : [bars];
   // Leave as an earlier drop ends and the song breaks down, once it has played for 64 bars.

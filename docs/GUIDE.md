@@ -32,6 +32,10 @@ Four decks (one for vocals only), a mixer, effects, and an Auto DJ that picks, b
 
 **Second drop (hard rule):** a drop is where kick and bass come in together after a real breakdown and keep going. The transition starts 64 beats (16 bars) into the second drop, at most 96 beats. The drop is never looped. How the next song starts, silently, depends on its intro: 64 beats of intro start 32 beats into the drop, 96 as the drop lands, 128 or more 32 beats before it. At 64 its low-pass filter opens and its volume comes up. With an intro too short for that, it starts at 64. "Mix now", your own mix-out marker, or jumping past the mix point go before this. Songs without a second drop, or that end too soon after it, and the demo tracks, only play when you queue them.
 
+Jump about in a song and the mix is planned again from there, by the same rule. A song whose beat stops too soon after its last drop plays 64 beats of it, then echoes out.
+
+**Songs it knows first:** drops and voices are only certain once a song has been analysed (see Analysing the whole library); before that they are estimated from the waveform. Auto DJ picks analysed songs as long as 15 of them have rested.
+
 **Cue points (hard rule):** a song comes in on its first beat (the first kick of its intro), or now and then where its vocals start. Nowhere else.
 
 **No vocals over a drop (hard rule):** another song's voice is never heard over a drop, on the vocals deck, in a mashup or in a blend.
