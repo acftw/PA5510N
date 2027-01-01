@@ -6,12 +6,13 @@ import { Windows } from './windows.js';
 import { Study, isDone, QUIET, VERSION as STUDIED } from './study.js';
 import { sleep } from './sleep.js';
 import { Library, scan, isAudio, SAMPLE } from './library.js';
-import { AutoDJ } from './automix.js';
+import { sameTempo } from './analysis.js';
+import { AutoDJ, unsure } from './automix.js';
 import { sectionsOf, cuePoints, roughCues, COLOR } from './structure.js';
 import { partial } from './whole.js';
 import { introOf, leaving } from './leave.js';
 import { Sampler } from './sampler.js';
-import { knob, drawWave, drawOverview, drawMeter, drawMeters, drawPeaks, drawJog, jogInput, CUE_COLORS } from './widgets.js';
+import { knob, drawWave, drawOverview, drawMeter, drawMeters, drawPeaks, drawJog, drawText, drawLights, jogInput, CUE_COLORS } from './widgets.js';
 import { h, popup, menu, ask, closePopup, refreshPopup } from './popup.js';
 import { DEMOS, renderDemo } from './demo.js';
 import { encodeWav } from './formats.js';
@@ -102,6 +103,20 @@ function learned(t) {
   if (lib.get(t.id)) lib.save(t);
   auto.learned(t); if (chosen === t) renderInfo();
 }
+/** You say what its tempo is (null: what was found): the song is read again by it, so its bars, drops and cues fit, and that stays. */
+async function setTempo(t, bpm) {
+  if (!t?.a) return; if (bpm != null && !(bpm >= 40 && bpm <= 220)) return toast('Type a tempo between 40 and 220 BPM.');
+  toast(bpm ? `Reading “${t.title}” again at ${+bpm.toFixed(2)} BPM…` : `Finding the tempo of “${t.title}” again…`);
+  try { await lib.retempo(t, bpm); } catch (e) { toast(`Couldn't read “${t.title}” again: ${e.message}`); return; }
+  for (const d of engine.decks) if (d.track === t) d.sendGrid();
+  learned(t); auto.replan(true); dirty = dirtyLib = true; toast(`“${t.title}” is now ${t.a.bpm.toFixed(2)} BPM.`);
+}
+/** A box to type the right tempo in. */
+function tempoBox(t) {
+  const i = h('input', { type: 'text', inputMode: 'decimal', className: 'tempo', value: t.a.bpm.toFixed(2).replace(/\.?0+$/, ''), ariaLabel: `Tempo of ${t.title}`, title: 'Wrong? Type the right BPM and press Return' });
+  let done = false; const go = () => { const v = parseFloat(i.value.replace(',', '.')); if (done || Math.abs(v - t.a.bpm) < 0.006) return; const two = v >= 47 && v < 95 ? v * 2 : v; if (sameTempo(two, t.a.bpm, 1e-4) && Math.abs(two - t.a.bpm) < 0.02) return toast(`${v} and ${two} BPM are the same beat: it is counted as ${two}.`); done = true; setTempo(t, two || 0).then(() => { done = false; if (i.isConnected && t.a) i.value = String(+t.a.bpm.toFixed(2)); }); }; // 85 is counted as 170, as the songs are built
+  i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { go(); i.blur(); } if (e.key === 'Escape') { done = true; i.blur(); } }; i.onfocus = () => i.select(); return i;
+}
 /** Called when a part is touched: split the track now if that hasn't happened, and say what is going on. */
 function needParts(deck) {
   const s = deck.parts.state;
@@ -158,10 +173,10 @@ const views = engine.decks.map((deck) => {
     <div class="info"><div class="badge">${L}</div>${deck.voice ? '<i class="vox">VOCALS</i>' : ''}<div class="art"></div><div class="name"><b></b><span></span></div>
       <div class="tools"><button class="wide gridb" title="Fix the beat grid, set mix points" aria-haspopup="dialog">EDIT</button><button class="wide tap" title="Tap along to set the BPM">TAP</button>
         <button class="back" aria-label="Back 4 beats" title="Back 4 beats">${ICON.left}</button><button class="fwd" aria-label="Forward 4 beats" title="Forward 4 beats">${ICON.right}</button><button class="prev" aria-label="Previous cue" title="Previous cue or start">${ICON.prev}</button><button class="next" aria-label="Next cue" title="Next cue">${ICON.next}</button></div>
-      <div class="read"><div class="beats" aria-hidden="true"><div class="lights"><i></i><i></i><i></i><i></i></div><span></span></div><input class="bpm" inputmode="decimal" aria-label="Deck ${L} BPM" title="Type a tempo" disabled>
+      <div class="read"><div class="beats" aria-hidden="true"><canvas></canvas></div><input class="bpm" inputmode="decimal" aria-label="Deck ${L} BPM" title="Type a tempo" disabled>
         <button class="mt" title="Master tempo: hold the key when the tempo changes">MT</button><div class="keys2"><button class="kd" aria-label="Key down a semitone" title="Key down a semitone">${ICON.left}</button><button class="lab" title="Back to the original key">KEY</button><button class="ku" aria-label="Key up a semitone" title="Key up a semitone">${ICON.right}</button><button class="keybtn more" title="Change key" aria-haspopup="dialog"></button></div></div>
       <canvas class="overview" aria-label="Track overview. Click to jump."></canvas>
-      <div class="times"><span>ELAPSED<b class="el"></b></span><span>REMAIN<b class="re"></b></span><div class="roles"><i class="lead">MASTER</i><i class="follow">SYNC</i></div></div></div>
+      <div class="times"><span>ELAPSED<canvas class="el" aria-hidden="true"></canvas></span><span>REMAIN<canvas class="re" aria-hidden="true"></canvas></span><div class="roles"><i class="lead">MASTER</i><i class="follow">SYNC</i></div></div></div>
     <div class="body">
       <div class="ctl">
         <div class="sec fxsec"><button class="strip2 fxb" title="All effects" aria-haspopup="dialog"><span>FX</span></button><div class="fx"></div></div>
@@ -250,12 +265,12 @@ const views = engine.decks.map((deck) => {
   }, { width: 320, color: FILL[deck.id] }));
 
   // Beat grid and mix points
-  let taps = [];
+  let taps = [], tapped;
   const regrid = (fn) => () => { const g = deck.track.a; if (fn(g) === false) return; const bar = 240 / g.bpm, under = g.offset < 0; g.offset = mod(g.offset, bar); if (g.offset > bar * (under ? 0.1 : 0.85)) g.offset -= bar; deck.sendGrid(); save(); dirtyLib = true; };
   const tap = need(regrid((g) => {
     const now = performance.now() / 1000; if (now - taps.at(-1) > 2) taps = []; taps.push(now);
     if (taps.length < 5) { toast(`Keep tapping the beat (${taps.length} of 5)`); return false; }
-    g.bpm = Math.round(((60 * (taps.length - 1)) / (taps.at(-1) - taps[0]) / deck.p.tempo) * 10) / 10;
+    const bpm = (60 * (taps.length - 1)) / (taps.at(-1) - taps[0]) / deck.p.tempo; clearTimeout(tapped); tapped = setTimeout(() => { taps = []; setTempo(deck.track, Math.round(bpm * 10) / 10); }, 1200); return false; // once you stop tapping
   }));
   q('.tap').onclick = tap;
   const hop = (n) => need(() => deck.seek(deck.time() + (n * 60) / deck.grid.bpm)), stops = () => [0, ...deck.track.cues.filter((c) => c != null)].sort((a, b) => a - b);
@@ -263,10 +278,11 @@ const views = engine.decks.map((deck) => {
   q('.prev').onclick = need(() => deck.seek(stops().filter((c) => c < deck.time() - 0.4).at(-1) ?? 0)); q('.next').onclick = need(() => { const c = stops().find((x) => x > deck.time() + 0.05); c != null ? deck.seek(c) : toast('No cue after this point.'); });
   const mark = (k) => () => { deck.track[k] = deck.snap(deck.time()); save(); };
   q('.gridb').onclick = need((e) => popup(e.currentTarget, `Deck ${L} grid and mix points`, () => [
-    h('p', { textContent: "If the beat lines don't sit on the kicks, fix them here." }),
-    h('div', { className: 'line even' }, btn('BPM ÷2', regrid((g) => { g.bpm /= 2; })), btn('BPM ×2', regrid((g) => { g.bpm *= 2; })), btn('Tap BPM', tap)),
+    h('div', { className: 'line' }, h('label', { className: 'grow', textContent: 'Wrong tempo? Type the right BPM:' }), tempoBox(deck.track)),
+    h('div', { className: 'line even' }, btn('BPM ÷2', () => setTempo(deck.track, deck.track.a.bpm / 2)), btn('BPM ×2', () => setTempo(deck.track, deck.track.a.bpm * 2)), btn('Tap BPM', tap)),
+    h('p', { textContent: "If the beat lines don't sit on the kicks, move them here." }),
     h('div', { className: 'line even' }, btn('◂ Grid', regrid((g) => { g.offset -= 0.005; })), btn('Grid ▸', regrid((g) => { g.offset += 0.005; })), btn('Bar starts here', regrid((g) => { g.offset = deck.time(); g.phrase = 0; }))),
-    btn('Restore detected BPM, grid and key', regrid((g) => { Object.assign(g, deck.track.found); })), h('hr'),
+    btn('Restore detected BPM, grid and key', () => { const t = deck.track; if (t.found) t.a.key = t.found.key; setTempo(t, null); }), h('hr'),
     h('p', { textContent: 'Choose where Auto DJ mixes this track in and out.' }),
     h('div', { className: 'line even' }, btn(deck.track.mixIn != null ? `In ${fmtTime(deck.track.mixIn)}` : 'Mix in here', mark('mixIn')), btn(deck.track.mixOut != null ? `Out ${fmtTime(deck.track.mixOut)}` : 'Mix out here', mark('mixOut')), btn('Clear', () => { deck.track.mixIn = deck.track.mixOut = null; save(); }))], { width: 330, color: FILL[deck.id] }));
   q('.fxb').onclick = fxPopup;
@@ -363,7 +379,7 @@ const views = engine.decks.map((deck) => {
     });
   }
 
-  let shownArt; const lights = $$('.lights i', el), role = (c, on) => q(c).classList.toggle('on', !!on);
+  let shownArt; const role = (c, on) => q(c).classList.toggle('on', !!on);
   const showArt = async (t) => { if (shownArt === t) return; shownArt = t; q('.art').replaceChildren(...(t ? [art(null)] : [])); const u = t && (await lib.cover(t)); if (u && shownArt === t) q('.art').replaceChildren(art(u)); };
   const refresh = () => {
     const p = deck.p, t = deck.track, on = deck.state.loop;
@@ -387,13 +403,11 @@ const views = engine.decks.map((deck) => {
     drawPads();
   };
   const clockText = (s) => `${Math.floor(s / 60)}:${(Math.floor((s % 60) * 10) / 10).toFixed(1).padStart(4, '0')}`;
-  let lit = -1;
   /** The parts that move with the music. */
-  const tick = (t) => {
+  const elapsed = q('.el'), remain = q('.re'), beats = q('.beats canvas'), tick = (t) => {
     const has = !!deck.track, n = has ? mod(Math.floor(beatAt(deck.grid, t) + 1e-3), 4) : -1, left = Math.max(0, deck.duration - t) / deck.p.tempo;
-    text(q('.el'), has ? clockText(t) : ''); text(q('.re'), has ? clockText(left) : ''); q('.re').classList.toggle('low', deck.playing && left < 30);
+    drawText(elapsed, has ? clockText(t) : '', '#ededee'); drawText(remain, has ? clockText(left) : '', deck.playing && left < 30 ? '#ffc24b' : '#ededee'); drawLights(beats, n, COLORS[deck.id]);
     q('.cue').classList.toggle('at', has && !deck.playing && Math.abs(t - deck.cue) < 0.01);
-    if (n !== lit) { lit = n; lights.forEach((x, i) => x.classList.toggle('on', i === n)); text(q('.beats span'), n < 0 ? '' : String(n + 1)); }
   };
   return { deck, el, jog, wave, over, refresh, tick };
 });
@@ -403,7 +417,7 @@ const strips = engine.decks.map((deck) => {
   const pct = (v) => (v > 0 ? '+' : '') + Math.round(v * 100), ks = {}, box = h('div', { className: 'knobs' });
   for (const [k, label] of [['trim', 'Gain'], ['hi', 'High'], ['mid', 'Mid'], ['lo', 'Low'], ['filter', 'Filter']]) {
     const show = k === 'filter' ? (v) => (v ? (v < 0 ? 'Low ' : 'High ') + Math.abs(Math.round(v * 100)) : 'Off') : k === 'trim' ? pct : (v) => (v <= -1 ? 'Kill' : pct(v));
-    box.append((ks[k] = knob(label, { text: show, onInput: (v) => deck.set(k, v) })));
+    box.append((ks[k] = knob(label, { text: show, color: COLORS[deck.id], onInput: (v) => deck.set(k, v) })));
     ks[k].setAttribute('aria-label', `Deck ${LETTER[deck.id]} ${label}`); ks[k].title = 'Drag up or down. Double-click to reset.';
   }
   const vol = h('input', { type: 'range', className: 'v', min: 0, max: 1, step: 0.01, value: 1, ariaLabel: `Deck ${LETTER[deck.id]} volume`, title: 'Volume' });
@@ -436,8 +450,9 @@ $('#rec').onclick = async () => {
 };
 
 /** `some`: only these decks have changed; the sync lights of the others go along with the next full round. */
+const showKnobs = (d) => { const { ks } = strips[d.id]; for (const k in ks) ks[k].show(d.p[k]); };
 function refresh(some) {
-  for (const v of views) { if (some && !some.has(v.deck)) continue; v.refresh(); const s = strips[v.deck.id]; for (const k in s.ks) s.ks[k].show(v.deck.p[k]); s.vol.value = v.deck.p.vol; }
+  for (const v of views) { if (some && !some.has(v.deck)) continue; v.refresh(); showKnobs(v.deck); const { vol } = strips[v.deck.id], x = String(Math.round(v.deck.p.vol * 100) / 100); if (vol.value !== x) vol.value = x; }
   cross.value = engine.cross; refreshPopup();
 }
 
@@ -447,9 +462,11 @@ const intoDrop = (p, t) => { const w = leaving(t); return w ? `, ${Math.round(((
 const wayOf = (p) => p.touch || (p.type === 'echo' && auto.opts.style !== 'echo' ? 'gap' : p.type); // what the screen calls a transition
 const STYLE = { bass: 'bass swap', lows: 'slow trade of the lows', pass: 'filter pass', wash: 'bass swap and echo tail', filter: 'filter sweep', echo: 'echo out', gap: 'filter fade, then the next song', mashup: 'mashup', lift: 'tempo lift into the drop' };
 const mashText = (p, c, n) => (p.over === 'to' ? `${p.parts?.[1] === 'Chorus' ? 'chorus' : 'vocals'} over ${p.parts?.[0] === 'Drop' ? 'the drop of ' : ''}“${c.track.title}”` : `music under the vocals of “${c.track.title}”`);
+/** The line at the top: only touched when it says something else. */
+const status = { said: null, replaceChildren(...x) { const said = x.map((e) => e.outerHTML ?? e).join(''); if (said === this.said) return; this.said = said; $('#status').replaceChildren(...x); } };
 function refreshAuto() {
   press($('#auto'), auto.enabled); $('#mixnow').hidden = !(auto.enabled && auto.phase === 'play' && auto.plan); $('#skipnext').hidden = !(auto.enabled && !auto.trial && auto.phase === 'play'); $('#skipnext').disabled = !auto.canSkip;
-  const s = $('#status'), b = (t) => h('b', { textContent: t }), c = auto.cur, n = auto.next;
+  const s = status, b = (t) => h('b', { textContent: t }), c = auto.cur, n = auto.next;
   const f = auto.feature, over = f.plan && b(f.track.title);
   if (f.singing) s.replaceChildren('Mashup: vocals of ', over, ' over ', b(c.track.title));
   else if (auto.trying) s.replaceChildren('Getting ', b(auto.trying.voice.title), ' and ', b(auto.trying.bed.title), ' ready to mash…');
@@ -588,7 +605,7 @@ async function renderInfo() {
   if (!t || !lib.get(t.id)) { chosen = null; box.replaceChildren(h('p', { className: 'empty', textContent: 'Choose a track to see its details.' })); return; }
   const a = t.a, wave = h('canvas'), pic = h('div', { className: 'cover', innerHTML: ICON.note }), row = (k, v) => v && h('div', {}, h('dt', { textContent: k + ':' }), h('dd', { textContent: v }));
   const stars = h('div', { className: 'stars', role: 'group', ariaLabel: 'Rating' }, [1, 2, 3, 4, 5].map((n) => btn('★', () => { t.stars = t.stars === n ? 0 : n; lib.save(t); renderInfo(); }, { className: n <= (t.stars || 0) ? 'on' : '', ariaLabel: `${n} star${n > 1 ? 's' : ''}` })));
-  box.replaceChildren(wave, h('div', { className: 'top' }, pic, h('div', {}, ...(a ? [h('div', { textContent: fmtTime(a.duration) }), h('div', { textContent: a.bpm.toFixed(1) }), h('div', { textContent: `${camelotName(a.key)} ${keyName(a.key)}` })] : []))), stars, h('h3', { textContent: t.title }), h('p', { textContent: t.artist }),
+  box.replaceChildren(wave, h('div', { className: 'top' }, pic, h('div', {}, ...(a ? [h('div', { textContent: fmtTime(a.duration) }), h('div', { className: 'bpmline' + (unsure(t) ? ' unsure' : ''), title: unsure(t) ? 'Not sure about this tempo, so Auto DJ leaves the song out. Type the right BPM.' : '' }, tempoBox(t), h('span', { textContent: unsure(t) ? 'BPM?' : a.bpm >= 160 ? `BPM (${+(a.bpm / 2).toFixed(1)})` : 'BPM' })), h('div', { textContent: `${camelotName(a.key)} ${keyName(a.key)}` })] : []))), stars, h('h3', { textContent: t.title }), h('p', { textContent: t.artist }),
     h('dl', {}, row('Energy', a && String(a.energy)), row('Intro', a && introText(t)), row('Cues', a && String(t.cues.filter((c) => c != null).length)), row('Added', new Date(t.added).toLocaleDateString()), row('Problem', t.error), row('File', t.path || t.file)));
   const secs = a && sectionsOf(t);
   if (secs) box.append(h('h4', { textContent: 'How it is built' }), h('div', { className: 'secs' }, secs.map((s) => h('button', { title: `${s.bars} bars${s.vocal != null ? `, singing from ${fmtTime(s.vocal)}` : ''}. Click to jump here when the song is on a deck.`, onclick: () => engine.decks.find((d) => d.track === t)?.jumpTo(s.at) }, h('i', { style: `background:${COLOR[s.name]}` }), h('span', { textContent: s.name }), h('span', { textContent: `${s.bars} bars` }), h('output', { textContent: fmtTime(s.at) })))));
@@ -772,31 +789,36 @@ let pps = 110;
 const zoom = $('#zoom'), setZoom = (v) => { zoom.value = v; pps = Math.exp(v); store.set('zoom', v); };
 zoom.oninput = () => setZoom(+zoom.value); zoom.ondblclick = () => setZoom(4.7); setZoom(store.get('zoom', 4.7));
 
-var dirty = true, dirtyLib = true; const dirtyDecks = new Set(); let refreshed = 0, listed = 0, drawn = 0;
+var dirty = true, dirtyLib = true; const dirtyDecks = new Set(); let refreshed = 0, turned = 0, listed = 0, drawn = 0;
 engine.addEventListener('param', ({ detail: d }) => { if (d.name === 'sync') dirty = true; else dirtyDecks.add(d.deck || null); });
 for (const ev of ['transport', 'load']) engine.addEventListener(ev, () => (dirty = dirtyLib = true));
 engine.addEventListener('auto', () => { dirty = dirtyLib = true; renderQueue(); });
 lib.addEventListener('change', () => { dirtyLib = true; renderStudy(); });
 
-let frames = 0;
+let frames = 0, beatNo = 0;
 function draw() {
   requestAnimationFrame(draw);
   const now = performance.now(), busy = engine.decks.some((d) => d.playing); if (now - drawn < 13) return; drawn = now; // 60 pictures a second, also on faster screens
-  // The knobs Auto DJ turns are shown 20 times a second, and only on the decks they are on. The list waits a moment while music plays.
-  if (dirty) { dirty = false; dirtyDecks.clear(); refreshed = now; refresh(); } else if (dirtyDecks.size && now - refreshed > 48) { const some = new Set(dirtyDecks); dirtyDecks.clear(); refreshed = now; refresh(some); }
+  // The knobs Auto DJ turns are shown 20 times a second, its faders 8 times, and only on the decks they are on. The list waits a moment while music plays.
+  if (dirty) { dirty = false; dirtyDecks.clear(); refreshed = now; refresh(); } else if (dirtyDecks.size) {
+    if (now - turned > 48) { turned = now; for (const d of dirtyDecks) if (d) showKnobs(d); }
+    if (now - refreshed > 125) { const some = new Set(dirtyDecks); dirtyDecks.clear(); refreshed = now; refresh(some); } // the faders and numbers are ordinary page parts, which cost far more to change
+  }
   if (dirtyLib && (!busy || now - listed > 1000)) { dirtyLib = false; listed = now; renderLibrary(); }
   const lag = engine.ctx.outputLatency || 0;
   for (const v of views) {
     if (!four && v.deck.id >= EXTRA) continue;
     const d = v.deck, c = COLORS[d.id], t = Math.max(0, d.time() - (d.state.playing && !d.state.free ? lag * d.p.tempo : 0));
     const mark = auto.enabled && auto.plan && auto.phase === 'play' && auto.cur === d ? auto.plan.start : null;
-    drawWave(v.wave, d, t, pps, c, mark); drawOverview(v.over, d, t, c, mark); drawJog(v.jog, d, t, c); v.tick(t);
+    drawWave(v.wave, d, t, pps, c, mark);
+    if (!d.playing || (beatNo + d.id) % 2 === 0) { drawOverview(v.over, d, t, c, mark); drawJog(v.jog, d, t, c); v.tick(t); } // the waveform moves 60 times a second, the rest 30, the decks by turns
   }
-  const [a, b, x, y] = engine.decks, m = engine.level(); drawMeter($('#mastermeter'), m); drawMeters(meters, four ? [x.level(), a.level(), m, b.level(), y.level()] : [a.level(), m, b.level()]);
+  if (beatNo++ % 2 === 0) {
+  const [a, b, x, y] = engine.decks, m = engine.level(); drawMeter($('#mastermeter'), m); drawMeters(meters, four ? [x.level(), a.level(), m, b.level(), y.level()] : [a.level(), m, b.level()]); }
   if (frames++ % 12 === 0) { refreshAuto(); text($('#clock'), new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })); }
 }
 try { await lib.open(); } catch (e) { toast(`Couldn't open the library: ${e.message}`); }
-lib.settleAll((t) => engine.decks.some((d) => d.track === t), (t) => t.autoCues && learned(t), () => sleep(0)).then((n) => { if (n) auto.replan(); let t0 = performance.now(); const rest = async () => { if (performance.now() - t0 > 6) { await sleep(engine.decks.some((d) => d.playing) ? 60 : 4); t0 = performance.now(); } }; return lib.lookOver((t) => !partial(t) && setCues(t), rest).then(() => lib.markRepeats(rest)); }).catch((e) => console.warn(e)); // then tell songs from acapellas and set cues, then find the songs that are here twice
+lib.settleAll((t) => engine.decks.some((d) => d.track === t), (t) => t.autoCues && learned(t), () => sleep(0)).then(async (n) => { if (n) auto.replan(); let t0 = performance.now(); const rest = async () => { if (performance.now() - t0 > 6) { await sleep(engine.decks.some((d) => d.playing) ? 60 : 4); t0 = performance.now(); } }; await lib.recheck((t) => engine.decks.some((d) => d.track === t), (t) => learned(t), rest); return lib.lookOver((t) => !partial(t) && setCues(t), rest).then(() => lib.markRepeats(rest)); }).catch((e) => console.warn(e)); // then tell songs from acapellas and set cues, then find the songs that are here twice
 setLayout(four); showSide('queue'); renderInfo(); draw(); renderStudy();
 if (store.get('study', false) && !standby) runStudy();
 // A link can open straight on a mashup or a mix: #over=<song>,<voice> or #mix=<song>,<next song>

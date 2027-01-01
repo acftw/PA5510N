@@ -12,6 +12,7 @@ import { DEFAULTS, EFFECTS } from './engine.js';
 import { Guest } from './guest.js';
 import { Feature, planFeature, voicesFor } from './feature.js';
 import { partial } from './whole.js';
+import { SURE, sameTempo } from './analysis.js';
 import { leaving, introOf, blendFor, lastBar, dropMixes, openingOf, cuesOf, inDrop, onCue, dropsOf, shortDrop, USUAL } from './leave.js';
 
 const ease = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
@@ -39,6 +40,9 @@ export function keyShift(key, target, max = 1) {
   return 0;
 }
 
+/** No telling what its tempo is: such a song is never run together with another. A tempo you set yourself counts. */
+export const unsure = (t) => t.mine == null && t.a?.sure != null && t.a.sure < SURE;
+export const REACH = 0.09; // the most a song's tempo is moved to meet the other's
 export const LIFT = 1.22; // the most a song may be sped up on its way into a faster one
 /**
  * Tempo lift, copied from the user's own cut from No Money into Spaceships: both songs speed up together through the old one's build, the new one
@@ -80,20 +84,20 @@ export function liftAt(p, bars, blend) {
  */
 const lowGain = (g) => -Math.min(1, (-20 * Math.log10(Math.max(g, 0.01)) / 40) ** (2 / 3)); // the low control that lets this much of the bass through
 const endOf = (p) => Math.min(p.bars, p.cut ?? p.bars); // the old song is gone by then: the new one may break down before the mix is over
-/** The bar a filter pass opens up on, and an echo out cuts the old song on: it is gone there, so their voices never meet, split or not. */
-export const turnOf = (p) => (p.touch === 'echo' ? endOf(p) - 1 : Math.min((p.pre || 0) + 0.75 * (p.bars - (p.pre || 0)), endOf(p)));
+/** The bar the old song is gone on, in a filter pass and in an echo out. `apart`: both sing and the voices can't be taken out, so that is as the new song takes over. */
+export const turnOf = (p) => (p.apart ? Math.min(p.swap ?? p.bars / 2, endOf(p)) : p.touch === 'echo' ? endOf(p) - 1 : Math.min((p.pre || 0) + 0.75 * (p.bars - (p.pre || 0)), endOf(p)));
 /**
- * Other hand-overs at the same moment, chosen in vary.js (`touch`). lows: the two basses trade places slowly, over four bars. pass: the new song plays muffled, takes over the bass
- * under the thinned out old one, and opens up as that is gone. wash: after the bass swap the old song fades into its own echo. echo (the user's way): the new song comes in as ever, the
+ * Other hand-overs at the same moment, chosen in vary.js (`touch`). lows: the two basses trade places slowly, over four bars. pass: the new song plays muffled and is
+ * fully open as it takes over the bass, the old one thins out above it. wash: after the bass swap the old song fades into its own echo. echo (the user's way): the new song comes in as ever, the
  * old one keeps its fader and its filter where they are, and at the end it is cut and only its echo rings on.
  */
 function touched(p, x, s) {
   const { bars, pre = 0, swap: half = bars / 2, touch } = p, end = endOf(p), turn = turnOf(p), muffled = (from, to) => -0.8 * (1 - ease(ramp(x, from, to)));
   const echo = (on) => { if (on) { s.from['echo.beats'] = 0.75; s.from['echo.amt'] = 0.6; } s.from.echo = on; };
   if (touch === 'lows') { const r = Math.min(2, half - pre, end - half); if (r >= 1) { const g = ease(ramp(x, half - r, half + r)), lo = g >= 1 ? 0 : lowGain(g); s.to.trim += 0.3 * (s.to.lo - lo); s.to.lo = lo; s.from.lo = g <= 0 ? 0 : lowGain(1 - g); } }
-  if (touch === 'pass') { s.to.filter = muffled(turn - 0.5, turn + 0.25); s.from.filter = 0.55 * ease(ramp(x, Math.min(half, turn) - 1, turn)); s.from.vol = (1 - ramp(x, turn - 1.5, turn)) ** 0.6; delete s.from.hi; }
+  if (touch === 'pass') { s.to.filter = p.apart ? muffled(turn - 0.5, turn + 0.25) : muffled(half - 2, half); s.from.filter = 0.55 * ease(ramp(x, Math.min(half, turn) - 1, turn)); s.from.vol = (1 - ramp(x, turn - 1.5, turn)) ** 0.6; delete s.from.hi; }
   if (touch === 'wash') { s.from.vol = (1 - ramp(x, end - 2.5, end - 1)) ** 0.8; s.from.filter = 0.45 * ease(ramp(x, half, end - 1)); delete s.from.hi; echo(x >= end - 3); }
-  if (touch === 'echo') { s.from.vol = x < turn ? 1 : 0; s.from.filter = 0; delete s.from.hi; if (p.apart) s.to.filter = muffled(turn, turn + 0.5); echo(x >= turn - 1); } // `apart`: the voices can't be taken out, so the new song opens up only then
+  if (touch === 'echo') { s.from.vol = x < turn ? 1 : 0; s.from.filter = 0; delete s.from.hi; if (p.apart) s.to.filter = muffled(turn, turn + 0.35); echo(x >= turn - 1); } // `apart`: the voices can't be taken out, so the new song opens up only then
   return s;
 }
 export const blendAt = (p, x) => touched(p, x, plainAt(p, x));
@@ -144,8 +148,8 @@ function planOnce({ from, to, now, tempo, key, bars = 16, style = 'auto', maxPla
   const ratio = matchRatio(h.bpm, g.bpm * tempo);
   const shift = matchKey ? keyShift(h.key, key) : 0;
   const clash = keyDistance(transpose(h.key, shift), key);
-  const far = Math.abs(ratio - 1) > 0.09;
-  if (style === 'lift' || (far && style === 'auto')) {
+  const lost = unsure(from) || unsure(to), far = lost || Math.abs(ratio - 1) > REACH;
+  if (!lost && (style === 'lift' || (far && style === 'auto'))) {
     const lift = planLift({ from, to, now, tempo, ratio, maxPlay, startedAt, asap, SA, SB, outro, song, clash: keyDistance(h.key, key) });
     if (lift && (style === 'lift' || leaving(from)?.ok || !dropsOf(from).length || !inDrop(from, (lift.start - g.offset) / bar + 1, 4))) return lift; // a song's only drop is not sped up
     style = 'auto';
@@ -178,7 +182,7 @@ function planOnce({ from, to, now, tempo, key, bars = 16, style = 'auto', maxPla
   }
   // Bring the new track's bass in at the hand-over point when its intro is long enough.
   const hbar = (4 * 60) / h.bpm;
-  let inPos = to.mixIn ?? h.offset + cuesOf(to)[0] * hbar, hush, cut = null, genre = false, touch, sung = false;
+  let inPos = to.mixIn ?? h.offset + cuesOf(to)[0] * hbar, hush, cut = null, genre = false, touch, apart = false, sung = false;
   if (type !== 'echo') {
     const half = way ? way.swap - way.start : bars / 2, barIn = (t) => (t - h.offset) / hbar;
     if (intro) { // its first kick lands on the first beat of the mix, always
@@ -205,12 +209,12 @@ function planOnce({ from, to, now, tempo, key, bars = 16, style = 'auto', maxPla
       for (let i = heard; i < bars; i++) if (A[start + i] > 0.25 || B[b0 + i] > 0.25) sung = true; // somebody sings during the transition
       const over = (X, x0, song, y0, a) => { for (let i = Math.floor(a); i < bars; i++) if (X[x0 + i] > 0.05 && inDrop(song, y0 + i)) return true; return false; }; // nor a voice over the other song's drop
       hush = { from: both(Math.round(half), bars) || over(A, start, to, b0, half), to: both(heard, Math.round(half)) || over(B, b0, from, start, heard) };
-      if (!split) { if (over(A, start, to, b0, half) && !asap) return planOnce({ from, to, now, tempo, key, style: 'echo', maxPlay, startedAt, matchKey, split }); if (hush.from || hush.to) touch = 'pass'; hush = undefined; } // the voices can't be taken out before both songs are split: a filter pass keeps them apart instead
+      if (!split) { if (over(A, start, to, b0, half) && !asap) return planOnce({ from, to, now, tempo, key, style: 'echo', maxPlay, startedAt, matchKey, split }); if (hush.from || hush.to) { touch = 'pass'; apart = true; } hush = undefined; } // the voices can't be taken out before both songs are split: a filter pass keeps them apart instead
       if (hush?.to) { let k = half; for (let i = Math.ceil(half); i < bars; i++) if (inDrop(from, start + i)) k = i + 1; const t = inPos + k * hbar, x = wayIn(to, t, inPos + bars * hbar); hush.on = x === null ? k : (x - inPos) / hbar; } // on a whole line, not the middle of one
       if (hush?.from) { const x = wayOut(from, g.offset + (start + half - 1) * bar, g.offset + (start + half) * bar); hush.off = x === null ? half : (x - g.offset) / bar - start; }
     }
   }
-  return { ...(sung && { sung }), ...(touch && { touch }), ...(hush && { hush }), ...(cut !== null && { cut }), ...(last8 !== undefined && { last: true }), ...(genre && { genre }), ...(intro && { intro }), ...(way && type !== 'echo' && { spot: way.spot, pre: way.from - way.start, swap: way.swap - way.start }), type, bars, start: g.offset + start * bar, inPos, tempo: type === 'echo' && far ? 1 : ratio, shift, clash };
+  return { ...(sung && { sung }), ...(touch && { touch }), ...(apart && { apart }), ...(hush && { hush }), ...(cut !== null && { cut }), ...(last8 !== undefined && { last: true }), ...(genre && { genre }), ...(intro && { intro }), ...(way && type !== 'echo' && { spot: way.spot, pre: way.from - way.start, swap: way.swap - way.start }), type, bars, start: g.offset + start * bar, inPos, tempo: type === 'echo' && far ? 1 : ratio, shift, clash };
 }
 
 const twins = (a, b) => (a.copyOf || a.id) === (b.copyOf || b.id) || shares(a, b) || sameSong(a, b);
@@ -330,10 +334,12 @@ export class AutoDJ {
     const wanted = (t) => this.always.has(t.id) && dropsOf(t).length > 0, dropping = whole.filter((t) => leaving(t)?.ok || wanted(t)); // no second drop, or no 64 beats of it before the song is over: such a song only plays when you ask for it
     // Drops and voices are only known for sure once a song has been analysed; before that the second drop is a guess, and wrong for one song in four. So those go first, while enough of them have rested.
     const sure = dropping.filter((t) => t.map?.k && leaving(t)?.ok), since0 = Date.now() - RECENT, rest0 = sure.filter((t) => !this.played.includes(t.id) && !this.passed.has(t.id) && !(this.recent.get(t.id) > since0)), base = rest0.length >= ENOUGH ? sure : dropping;
-    const now = this.cur?.track, cued = now?.a && leaving(now) ? base.filter((t) => t === now || onCue(now, t)) : []; // songs that can start 32 beats into this one's second drop go first
-    const ready = cued.filter((t) => base !== sure || rest0.includes(t)).length > (base === sure ? 5 : 20) ? cued : base.length > 1 ? base : whole.length > 1 ? whole : songs, heard = new Set(this.played);
+    const now = this.cur?.track, beats = (t) => !now || t === now || (!unsure(t) && !unsure(now) && sameTempo(this.cur.bpm, t.a.bpm, REACH)), cued = now?.a && leaving(now) ? base.filter((t) => t === now || (beats(t) && onCue(now, t))) : []; // songs that can start 32 beats into this one's second drop go first
     // Nothing you heard lately or skipped, nor another copy, remix or edit of it. Only when that leaves nothing, loosen up step by step.
-    const late = Date.now() - RECENT, gone = new Set([...heard, ...this.passed, ...[...this.recent].filter(([, at]) => at > late).map(([id]) => id)]), old = [...gone].map((id) => this.library.get(id)).filter(Boolean);
+    const heard = new Set(this.played), late = Date.now() - RECENT, gone = new Set([...heard, ...this.passed, ...[...this.recent].filter(([, at]) => at > late).map(([id]) => id)]), old = [...gone].map((id) => this.library.get(id)).filter(Boolean);
+    // Hard rule (the user's): only songs whose beats can be matched, 85 with 170 too. Another tempo only once there is none of those left.
+    const left = (t) => t !== now && !gone.has(t.id) && !this.skipped.has(t.id), match = [base, dropping].map((l) => l.filter(beats)).find((l) => l.some(left));
+    const ready = cued.filter((t) => base !== sure || rest0.includes(t)).length > (base === sure ? 5 : 20) ? cued : match || (base.length > 1 ? base : whole.length > 1 ? whole : songs);
     const free = ready.filter((t) => t !== now && !gone.has(t.id) && !this.skipped.has(t.id)); let pool = [], rest = performance.now();
     for (const t of free) { if (!(now && twins(t, now)) && !old.some((o) => twins(t, o))) pool.push(t); if (performance.now() - rest > 6) { await this.sleep(0); rest = performance.now(); } }
     if (!pool.length) pool = free;
@@ -348,8 +354,8 @@ export class AutoDJ {
       const calm = pool[Math.floor(pool.length * 0.3)].a.energy; return draw(pool.filter((t) => t.a.energy <= calm), fresh, this.rand());
     }
     const { bpm, key } = this.cur;
-    // The songs you asked for: one of them after every few others, also when its tempo is far off. The rest of the time they are picked like any other.
-    if (this.always.size && (past < 0 ? this.played.length >= 3 : past >= 4)) { const asked = whole.filter((t) => wanted(t) && t !== now && !gone.has(t.id) && !this.skipped.has(t.id)); if (asked.length) return asked.sort((a, b) => matchScore(now, bpm, key, a) - matchScore(now, bpm, key, b))[0]; }
+    // The songs you asked for: one of them after every few others, if its beats can be matched or it can be sped up into (the tempo lift). The rest of the time they are picked like any other.
+    if (this.always.size && (past < 0 ? this.played.length >= 3 : past >= 4)) { const asked = whole.filter((t) => wanted(t) && left(t) && (beats(t) || planMix({ ...this.opts, style: 'auto', from: now, to: t, now: this.cur.time(), tempo: this.cur.p.tempo, key, startedAt: this.startedAt }).type === 'lift')); if (asked.length) return asked.sort((a, b) => matchScore(now, bpm, key, a) - matchScore(now, bpm, key, b))[0]; }
     const scored = []; let since = performance.now();
     for (const t of pool) {
       const s = this.opts.style === 'mashup' ? mashScore(now, bpm, key, t, { matchKey: this.opts.matchKey }) : matchScore(now, bpm, key, t);

@@ -42,13 +42,22 @@ test('first kick: found in the waveform, and it is the first beat of the mix', (
   const to = song({ a: { kick: 0, breaks: [16 * BAR] } }); assert.equal(planMix({ from, to, now: 5, tempo: 1, key, bars: 16 }).cut, 16);
 });
 test('asked for: a song you named is played although it has one drop, and its drop is heard before it goes', async () => {
-  const two = (n) => song({ title: 'Tune ' + 'abcdefghij'[n], a: { builds: builds(40, 88) } }), all = [...'0123456'].map((n) => two(+n)), one = song({ title: 'Wanted', a: { bpm: 112, builds: builds(40), outro: 48 * BAR, end: 51 * BAR } }), lib = { tracks: [...all, one], get: (id) => lib.tracks.find((t) => t.id === id) };
-  const dj = new AutoDJ({ decks: [], addEventListener() {} }, lib); dj.sleep = async () => {}; dj.cur = { track: all[0], bpm: 128, key: all[0].a.key }; dj.played = all.slice(0, 4).map((t) => t.id); assert.notEqual((await dj.pick())?.id, one.id, 'not by itself');
-  dj.always = new Set([one.id]); assert.equal((await dj.pick()).id, one.id); dj.played.push(one.id); assert.notEqual((await dj.pick()).id, one.id, 'once, then others again');
-  const p = planMix({ from: one, to: all[1], now: 5, tempo: 1, key: one.a.key, bars: 16, style: 'auto' }), d = dropsOf(one).pop(); assert.equal(p.type, 'echo'); assert.ok(p.start / (240 / 112) >= d + 7, `${p.start / (240 / 112)} after ${d}`);
+  const two = (n) => song({ title: 'Tune ' + 'abcdefghij'[n], a: { builds: builds(40, 88) } }), all = [...'0123456'].map((n) => two(+n)), one = song({ title: 'Wanted', a: { bpm: 120, builds: builds(40), outro: 48 * BAR, end: 51 * BAR } }), lib = { tracks: [...all, one], get: (id) => lib.tracks.find((t) => t.id === id) };
+  const dj = new AutoDJ({ decks: [], addEventListener() {} }, lib); dj.sleep = async () => {}; dj.cur = { track: all[0], bpm: 128, key: all[0].a.key, p: { tempo: 1 }, time: () => 0 }; dj.played = all.slice(0, 4).map((t) => t.id); assert.notEqual((await dj.pick())?.id, one.id, 'not by itself');
+  dj.always = new Set([one.id]); one.a.bpm = 100; assert.notEqual((await dj.pick()).id, one.id, 'its beats cannot be matched'); one.a.bpm = 120; assert.equal((await dj.pick()).id, one.id); dj.played.push(one.id); assert.notEqual((await dj.pick()).id, one.id, 'once, then others again');
+  one.a.bpm = 112; const p = planMix({ from: one, to: all[1], now: 5, tempo: 1, key: one.a.key, bars: 16, style: 'auto' }), d = dropsOf(one).pop(); assert.equal(p.type, 'echo'); assert.ok(p.start / (240 / 112) >= d + 7, `${p.start / (240 / 112)} after ${d}`);
 });
 
 test('"Mix now" waits for the next 8-bar line and starts the new song on its first kick', () => {
   const from = song({ a: { builds: builds(40, 88) } }), to = song({ a: { kick: 8 * BAR, kicks: [[8 * BAR, 40 * BAR]] } });
   for (const at of [50.2, 57, 63.9, 95]) { const p = planMix({ from, to, now: at * BAR, tempo: 1, key: from.a.key, asap: true }); assert.equal((Math.round(p.start / BAR) - 40) % 8, 0); assert.ok(p.start > at * BAR); assert.equal(p.inPos, 8 * BAR); }
+});
+
+test('the next song is one whose beats can be matched: 85 with 170 too, another tempo only when there is none of those left', async () => {
+  const at = (bpm, i, more = {}) => { const k = 128 / bpm, t = song({ title: 'Tempo ' + bpm + 'abcdefghij'[i], a: { builds: builds(40, 88) } }); t.a = { ...t.a, bpm, outro: t.a.outro * k, end: t.a.end * k, duration: t.a.duration * k, builds: t.a.builds.map((x) => x.map((v) => v * k)), ...more }; return t; };
+  const slow = [0, 1].map((i) => at(85, i)), fast = [0, 1].map((i) => at(170, i)), house = [...'01234567'].map((n) => at(128, +n)), lost = at(170, 5, { sure: 1.1 }), lib = { tracks: [...house, ...slow, ...fast, lost], get: (id) => lib.tracks.find((t) => t.id === id) };
+  const dj = new AutoDJ({ decks: [], addEventListener() {} }, lib); dj.sleep = async () => {}; dj.cur = { track: slow[0], bpm: 85, key: slow[0].a.key, p: { tempo: 1 }, time: () => 0 }; const ids = new Set([slow[1], ...fast].map((t) => t.id));
+  for (let i = 0; i < 30; i++) assert.ok(ids.has((await dj.pick()).id)); dj.played = [...ids]; assert.ok(!ids.has((await dj.pick()).id)); dj.played = [];
+  dj.cur = { ...dj.cur, track: house[0], bpm: 128 }; for (let i = 0; i < 30; i++) assert.equal((await dj.pick()).a.bpm, 128);
+  const p = (from, to) => planMix({ from, to, now: 5, tempo: 1, key: from.a.key, bars: 16, style: 'auto' }); assert.notEqual(p(slow[0], fast[0]).type, 'echo'); assert.equal(p(fast[0], lost).type, 'echo', 'never run together with a song of unknown tempo'); assert.notEqual(p(fast[0], { ...lost, mine: 170 }).type, 'echo', 'unless you said what it is');
 });

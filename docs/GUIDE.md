@@ -44,11 +44,13 @@ The first kick and the end of the intro come from the kick itself (`kickRuns` in
 - **Bass swap:** the basses change hands at once, then the old song fades.
 - **Slow trade of the lows:** the two basses trade places over four bars.
 - **Filter sweep:** the old song thins out through its filter.
-- **Filter pass:** the new song plays muffled under the old one, takes over the bass, then opens up as the old one is gone.
+- **Filter pass:** the new song plays muffled under the old one and is fully open as it takes over the bass.
 - **Bass swap and echo tail:** the old song fades into its own echo. Only when somebody sings during the transition.
 - **Echo out:** the new song comes in as ever, the old one keeps its fader and filter where they are, and at the end it is cut and only its echo rings on. Half the time when somebody sings during the transition, and never otherwise; not when the new song doesn't come in at 64.
 
-Songs whose tempos are too far apart to run together don't overlap: the old one sweeps away over two bars, then the new one starts.
+**Same beat only (hard rule):** Auto DJ goes to a song whose beats it can match (within 9%; 85 and 170 BPM count as the same), or by a tempo lift. Another tempo only comes when no such song is left, and then the two don't overlap: the old one sweeps away over two bars, then the new one starts.
+
+**Tempo:** no tempo range is favoured. Half and double are one pulse, counted between 95 and 190, so an 85 BPM song shows as 170: that is how such songs are built, and the 64-beat rules count in those beats. A song whose tempo the app isn't sure of is never run together with another. Wrong tempo? Press EDIT on a deck, or choose the song and look at its details, and type the right one: the song is read again by it and it stays. Songs read by an older version are checked once in the background.
 
 **No mashing by itself:** when the style is left to Auto DJ, songs come in on their intro. Turn on "Mash songs by itself" in Settings to let it lay one song's vocals over another. "Mix now" waits for the next 8-bar line (up to about 15 seconds) and starts the new song on its first kick.
 
@@ -60,7 +62,7 @@ Every transition is written to `library/health.log`.
 
 **Other songs' vocals:** once a song has been split, its voice is kept as a small file (3.5 MB), so it can be sung over another song at once. Up to two per song. On the vocal deck the Instr. and Beats faders are at 0.
 
-**Songs you asked for:** `always.json` holds songs named by you that Auto DJ would skip (one drop, or an odd tempo). One comes up after every four or so others. It is read when the app loads.
+**Songs you asked for:** `always.json` holds songs named by you that Auto DJ would skip (one drop). One comes up after every four or so others, when its beats can be matched. It is read when the app loads.
 
 **Songs you never want:** right-click, "Never play this". `SONGS.md` has the numbered list, `library/songs.json` says which number is which song, `library/never.json` holds what is left out; the app looks at it every 5 seconds.
 

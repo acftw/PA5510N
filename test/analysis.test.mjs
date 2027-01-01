@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { analyze } from '../src/analysis.js';
+import { analyze, sameTempo, SURE } from '../src/analysis.js';
 import { DEMOS, renderDemo } from '../src/demo.js';
 import { planMix, keyShift } from '../src/automix.js';
 import { camelotName, keyDistance, matchRatio, mod } from '../src/music.js';
@@ -22,6 +22,15 @@ for (const { d, a, ms } of infos) test(`analysis: ${d.title}`, () => {
 test('analysis: fractional tempo at 48 kHz', () => {
   const { L, R } = renderDemo({ ...DEMOS[0], bpm: 121.37 }, 48000), a = analyze(L, R, 48000);
   assert.ok(Math.abs(a.bpm - 121.37) < 0.02, String(a.bpm)); return a.bpm;
+});
+test('analysis: no tempo is favoured, and half and double are one pulse', () => {
+  const sr = 22050, rnd = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647) * 2 - 1; })(), out = [];
+  for (const bpm of [85, 75, 100, 112, 140, 174]) { // half-time: kick on one, snare on three of the double count, hats on the eighths
+    const spb = 60 / bpm, slow = bpm < 100, L = new Float32Array(Math.round(64 * 4 * spb * sr * (slow ? 0.5 : 1))), put = (t, f, len) => { for (let i = 0, a = Math.round(t * sr); i < len * sr && a + i < L.length; i++) L[a + i] += f(i / sr); };
+    for (let b = 0; b * spb < L.length / sr; b++) { if (!slow || b % 2 === 0) put(b * spb, (x) => 0.7 * Math.sin(2 * Math.PI * 52 * x) * Math.exp(-x * 14), 0.25); if (b % 2) put(b * spb, () => 0.3 * rnd(), 0.08); for (const e of [0, 0.25, 0.5, 0.75]) put((b + e) * spb, () => 0.1 * rnd(), 0.02); }
+    const a = analyze(L, L, sr); assert.ok(sameTempo(a.bpm, bpm, 0.001), `${bpm} read as ${a.bpm}`); assert.ok(a.sure > SURE, `${bpm} sure ${a.sure}`); assert.ok(Math.abs(analyze(L, L, sr, 90).bpm - 90) < 0.6, 'the tempo you type wins'); out.push(`${bpm}→${a.bpm}`);
+  }
+  return out.join(' ');
 });
 test('analysis: silence and very short files do not crash', () => { for (const n of [0, 100, 44100, 441000]) { const z = new Float32Array(n); const a = analyze(z, z, 44100); assert.ok(Number.isFinite(a.bpm + a.offset + a.mixIn + a.end + a.energy)); } });
 

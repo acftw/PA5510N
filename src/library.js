@@ -5,6 +5,7 @@
 // Everything stays on this computer (IndexedDB).
 import { bassOf } from './whole.js';
 import { apply, kickRuns, beatStop, dropRuns, snug, SETTLED } from './settle.js';
+import { sameTempo } from './analysis.js';
 import { outline, repeats } from './alike.js';
 import { isAiff, decodeAiff, readTags, readCover } from './formats.js';
 
@@ -21,7 +22,7 @@ export class Library extends EventTarget {
   byFile = new Map();
   byPath = new Map(); // linked files: exact location
   jobs = new Map(); // id -> track, in order
-  running = 0;
+  running = 0; later = []; // work for the analysis threads when all are taken
   roots = new Map(); // linked folders and files: key -> handle
   locked = new Set(); // linked roots that need permission again
 
@@ -32,7 +33,7 @@ export class Library extends EventTarget {
     this.waiting = new Map(); this.idle = [];
     for (let i = 0; i < this.size; i++) {
       const w = new Worker(new URL('./analysis.worker.js', import.meta.url), { type: 'module' });
-      w.onmessage = ({ data }) => { const p = this.waiting.get(data.id); this.waiting.delete(data.id); this.idle.push(w); data.error ? p.no(new Error(data.error)) : p.ok(data.result); };
+      w.onmessage = ({ data }) => { const p = this.waiting.get(data.id), next = this.later.shift(); this.waiting.delete(data.id); if (next) w.postMessage(...next); else this.idle.push(w); data.error ? p.no(new Error(data.error)) : p.ok(data.result); };
       this.idle.push(w);
     }
   }
@@ -143,7 +144,7 @@ export class Library extends EventTarget {
       const bytes = await this.bytes(t);
       Object.assign(t, readTags(bytes, t.file));
       const { channels: [L, R], sr } = await this.samples(bytes);
-      const r = await new Promise((ok, no) => { this.waiting.set(t.id, { ok, no }); this.idle.pop().postMessage({ id: t.id, L, R, sr }, R ? [L.buffer, R.buffer] : [L.buffer]); });
+      const r = await this.ask({ id: t.id, L, R, sr, near: t.mine }, R ? [L.buffer, R.buffer] : [L.buffer]);
       peaks = r.peaks; delete r.peaks; t.a = r; if (peaks?.[0]?.length) { r.bass = bassOf(peaks); r.kicks = kickRuns(r, peaks); r.kick = r.kicks[0]?.[0] ?? null; r.stop = beatStop(r, peaks); snug(r, peaks); r.drops = dropRuns(r, peaks); }
       t.found = { bpm: r.bpm, offset: r.offset, key: r.key };
     } catch (e) { t.error = /decod/i.test(e.message) ? "This browser can't read this file" : e.message; }
@@ -154,6 +155,29 @@ export class Library extends EventTarget {
       await finished(tx).catch(() => {});
     }
     this.changed(!this.jobs.size);
+  }
+  /** Hand work to a free analysis thread, or to the next one that is. */
+  ask(job, give = []) { return new Promise((ok, no) => { this.waiting.set(job.id, { ok, no }); const w = this.idle.pop(); if (w) w.postMessage(job, give); else this.later.push([job, give]); }); }
+  /** You know its tempo better (null: back to what was found). The whole song is read again by it: where it starts, its bars, its drops. */
+  async retempo(t, bpm) {
+    const was = [t.mine, t.a, t.found]; if (bpm) t.mine = bpm; else delete t.mine;
+    const key = t.a && t.found && JSON.stringify(t.a.key) !== JSON.stringify(t.found.key) ? t.a.key : null; await this.analyse(t);
+    if (t.error) { const why = t.error; delete t.error; [t.mine, t.a, t.found] = was; if (t.mine == null) delete t.mine; await this.save(t); throw new Error(why); }
+    if (key) t.a.key = key; delete t.a.peaks; if (this.byId.has(t.id)) await this.save(t); return t.a;
+  }
+  /** Songs read by an earlier version, which leaned towards 125 BPM: is that really the tempo? If not, read the song again. `busy` ones wait. Returns those that changed. */
+  async recheck(busy = () => false, moved = () => {}, rest = async () => {}) {
+    const todo = this.tracks.filter((t) => t.a && t.a.sure == null && t.a.duration >= SAMPLE), out = [];
+    for (const t of todo) {
+      if (busy(t) || !this.byId.has(t.id)) continue;
+      if (t.found && Math.abs(t.found.bpm - t.a.bpm) > 1e-6) { t.a.sure = 99; t.mine = t.a.bpm; await this.save(t); continue; } // you set it yourself
+      const p = await this.peaks(t).catch(() => null); if (!p?.[0]?.length) continue;
+      const r = await this.ask({ id: 'pulse:' + t.id, peaks: p, at: t.a.bpm }).catch(() => null); if (!r) continue;
+      if (!busy(t) && !sameTempo(r.bpm, t.a.bpm, 0.02) && r.sure > 1.25 * r.was) { const was = t.a; await this.analyse(t); if (t.error || !t.a) { delete t.error; t.a = was; t.a.sure = Math.round(r.was * 100) / 100; await this.save(t); } else { out.push(t); moved(t); } } // the file is away: keep it, but don't trust it
+      else if (!busy(t)) { t.a.sure = Math.round(Math.max(r.was, sameTempo(r.bpm, t.a.bpm, 0.02) ? r.sure : 0) * 100) / 100; await this.save(t); }
+      await rest();
+    }
+    if (out.length) this.changed(); return out;
   }
   /** Half-rate audio for analysis: a quarter of the work, same answers. */
   async samples(bytes) {

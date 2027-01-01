@@ -80,22 +80,45 @@ export function onsets(env) {
   return { all, low };
 }
 
-function tempo(onset, rate, dur) {
-  // Coarse: autocorrelation of the mean-removed onset curve at 1/4 rate.
+const WINDOW = 12; // seconds: short enough that a song whose tempo wanders a little still counts
+/**
+ * The pulse of a song: how strongly it repeats at each tempo, its half beats and its quarter beats, over the whole song in short pieces.
+ * No tempo is favoured: 85 is as good as 128. Half and double are the same pulse; it is counted between 95 and 190, so 85 is given as
+ * 170: that is how those songs are built, with drops of 64 beats at 170, and the rules for when to mix count in those beats.
+ * `sure`: how far the pulse stands out from everything else. Under SURE there is no telling. `at` (a tempo): how sure one would be of that one.
+ */
+export function pulse(onset, rate, at = null) {
+  const D = Math.max(1, Math.round(rate / 100)), r = rate / D, m = Math.floor(onset.length / D), x = new Float32Array(m), w = Math.min(m, Math.round(WINDOW * r)); let mean = 0;
+  for (let i = 0; i < m; i++) { for (let j = 0; j < D; j++) x[i] += onset[i * D + j]; mean += x[i] / m; }
+  for (let i = 0; i < m; i++) x[i] -= mean;
+  const line = (bpm) => {
+    const w0 = (2 * Math.PI * bpm) / 60 / r, c = Math.cos(w0), s = Math.sin(w0); let sum = 0, k = 0;
+    for (let a = 0; a + w <= m; a += w, k++) { let cr = 1, ci = 0, re = 0, im = 0; for (let i = a; i < a + w; i++) { re += x[i] * cr; im += x[i] * ci; const t = cr * c - ci * s; ci = cr * s + ci * c; cr = t; } sum += Math.hypot(re, im); }
+    return k ? sum / k : 0;
+  };
+  const known = new Map(), near = (f) => { const q = Math.round(f / 2) * 2; if (!known.has(q)) known.set(q, line(q)); return known.get(q); }, score = (b, f) => (f(b) + 0.6 * f(2 * b) + 0.6 * f(4 * b)) / 2.2;
+  let best = 120, top = -1; for (let b = 60; b <= 190; b++) { const v = score(b, near); if (v > top) { top = v; best = b; } }
+  const all = [...known.values()].sort((a, b) => a - b), floor = all[all.length >> 1] || 1;
+  while (best > 190) best /= 2; while (best < 95) best *= 2; // half and double are one pulse
+  return { bpm: best, sure: top > 0 ? top / floor : 0, ...(at && { was: top > 0 ? score(at, line) / floor : 0 }) };
+}
+export const SURE = 1.75;
+/** The same from a stored waveform, for songs read by an earlier version. */
+export function pulseOf(peaks, at) {
+  const n = peaks[0].length, x = new Float32Array(n);
+  peaks.forEach((e, b) => { const ref = quantile(e, 0.9) || 1; let prev = 0; for (let i = 1; i < n; i++) { const v = Math.log1p((20 * e[i]) / ref), slow = prev; prev = v > prev ? v : prev + (v - prev) * 0.25; x[i] += Math.max(0, v - slow) * [1.4, 0.8, 0.6][b]; } });
+  return pulse(x, PEAK_RATE, at);
+}
+/** Two names for one tempo: 85 and 170, 75 and 150. */
+export const sameTempo = (a, b, by = 0.02) => { let r = a / b; while (r > Math.SQRT2) r /= 2; while (r < Math.SQRT1_2) r *= 2; return Math.abs(r - 1) <= by; };
+
+/** The exact tempo. `near`: you typed it, so only look right around it. */
+function tempo(onset, rate, dur, near) {
   const D = 4, m = Math.floor(onset.length / D), r4 = rate / D, x = new Float32Array(m);
   let mean = 0;
   for (let i = 0; i < m; i++) { for (let j = 0; j < D; j++) x[i] += onset[i * D + j]; mean += x[i] / m; }
   for (let i = 0; i < m; i++) x[i] -= mean;
-  const maxLag = Math.min(m - 1, Math.ceil((r4 * 60 * 4) / 60) + 2), ac = new Float64Array(maxLag + 1);
-  for (let l = 1; l <= maxLag; l++) { let s = 0; for (let i = l; i < m; i++) s += x[i] * x[i - l]; ac[l] = s / (m - l); }
-  const at = (l) => { const i = Math.floor(l), f = l - i; return i + 1 > maxLag ? 0 : ac[i] * (1 - f) + ac[i + 1] * f; };
-  let best = 120, top = -Infinity;
-  for (let bpm = 65; bpm <= 190; bpm += 0.25) {
-    const l = (r4 * 60) / bpm;
-    const prior = Math.exp(-0.5 * (Math.log2(bpm / 125) / 0.55) ** 2);
-    const s = (at(l) + 0.6 * at(2 * l) + 0.6 * at(4 * l)) * prior;
-    if (s > top) { top = s; best = bpm; }
-  }
+  const p = near ? { bpm: near, sure: 99 } : pulse(onset, rate); let best = p.bpm;
   // Fine: strength of the beat frequency and its harmonics over the whole track.
   const strength = (bpm) => {
     let total = 0;
@@ -110,14 +133,14 @@ function tempo(onset, rate, dur) {
     }
     return total;
   };
-  for (const [span, step] of [[best * 0.015, 0.03], [0.04, 0.004]]) {
-    let b = best, t = -1;
+  for (const [span, step] of [[best * (near ? 0.006 : 0.015), 0.03], [0.04, 0.004]]) {
+    let b = best, t = near ? strength(near) * 1.3 : -1; // what you typed stays, unless a tempo right beside it fits far better
     for (let v = best - span; v <= best + span; v += step) { const s = strength(v); if (s > t) { t = s; b = v; } }
     best = b;
   }
   const round = Math.round(best);
   if ((Math.abs(best - round) / best) * dur < 0.03) best = round; // same grid to within 30 ms over the track
-  return Math.round(best * 1000) / 1000;
+  return { bpm: Math.round(best * 1000) / 1000, sure: Math.round(p.sure * 100) / 100 };
 }
 
 export function beatPhase(on, rate, bpm) {
@@ -252,18 +275,19 @@ function structure(env, rate, bpm, phase, chroma, dur) {
   return { offset: at(0), phrase, mixIn: at(first), introEnd: at(introEnd), outro: at(outro), end: Math.min(dur, at(last)) };
 }
 
-export function analyze(L, R, sr) {
+/** `near`: the tempo, when you know it better. */
+export function analyze(L, R, sr, near = null) {
   const dur = L.length / sr, rate = sr / hopFor(sr);
   const { env, peaks, rms } = bands(L, R, sr);
   const on = onsets(env), chroma = chromagram(L, R, sr);
   const beatless = !on.all.some((v) => v > 0) || dur < 4;
-  const bpm = beatless ? 120 : tempo(on.all, rate, dur);
+  const { bpm, sure } = beatless ? { bpm: near || 120, sure: near ? 99 : 0 } : tempo(on.all, rate, dur, near);
   const phase = beatless ? 0 : beatPhase(on, rate, bpm);
   const s = structure(env, rate, bpm, phase, chroma, dur);
   const db = 20 * Math.log10(rms + 1e-9);
   const top = Math.max(0.05, ...peaks.map((p) => quantile(p, 0.998)));
   const out = {
-    bpm, offset: s.offset, phrase: s.phrase, mixIn: s.mixIn, introEnd: s.introEnd, outro: s.outro, end: s.end,
+    bpm, sure, offset: s.offset, phrase: s.phrase, mixIn: s.mixIn, introEnd: s.introEnd, outro: s.outro, end: s.end,
     key: findKey(chroma.total), duration: dur, loudness: db,
     energy: Math.round(clamp(1 + ((db + 22) / 16) * 7 + clamp((bpm - 100) / 40, -0.5, 2), 1, 10)),
     peaks: peaks.map((p) => Uint8Array.from(p, (v) => Math.min(255, (v / top) * 255))),

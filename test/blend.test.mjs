@@ -39,6 +39,7 @@ test('blend: every hand-over keeps one bassline, moves without jumps and ends wi
       if (was) for (const [d, k, most] of [['from', 'filter', 0.06], ['to', 'filter', 0.06], ...(touch === 'echo' ? [] : [['from', 'vol', 0.2]])]) assert.ok(Math.abs(s[d][k] - was[d][k]) < most, `${touch} ${k} jumps at ${x}`);
       if (touch === 'pass' || touch === 'echo') assert.ok(s.from.vol < 0.5 || s.to.filter < -0.6, `two voices at ${x}`); was = s;
     }
+    for (const q of [p, { ...p, apart: undefined }]) assert.ok(blendAt(q, swap + 0.5).to.filter > -0.01, `${touch}: still muffled after it took over`); // the user: the filter of the new song came off too late
     const e = blendAt(p, bars); assert.equal(e.from.vol, 0); assert.ok(Math.abs(e.to.lo) < 1e-9); assert.ok(Math.abs(e.to.filter) < 1e-9 && Math.abs(e.to.trim) < 1e-9 && e.cross === 1); 
   }
 });

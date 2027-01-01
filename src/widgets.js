@@ -6,23 +6,25 @@ import { sectionsOf, COLOR } from './structure.js';
 export const CUE_COLORS = ['#ff6b6b', '#ffc24b', '#8fd16a', '#5cc8a8', '#6aa8ff', '#b08cff', '#ff8cc6', '#d9d4c7'];
 
 /** A dial from min to max. Drag up/down, scroll, arrow keys; double-click resets. */
-export function knob(label, { min = -1, max = 1, reset = 0, step = 0.02, text = (v) => Math.round(v * 100), onInput }) {
+export function knob(label, { min = -1, max = 1, reset = 0, step = 0.02, color = '#ddd', text = (v) => Math.round(v * 100), onInput }) {
   const el = document.createElement('div');
   el.className = 'knob'; el.tabIndex = 0;
   el.setAttribute('role', 'slider');
   for (const [k, v] of Object.entries({ label, valuemin: min, valuemax: max })) el.setAttribute('aria-' + k, v);
-  const pt = (deg, r) => { const a = ((deg - 90) * Math.PI) / 180; return `${20 + r * Math.cos(a)} ${20 + r * Math.sin(a)}`; };
-  const arc = (a, b) => (Math.abs(b - a) < 1 ? '' : `M${pt(Math.min(a, b), 17)}A17 17 0 ${Math.abs(b - a) > 180 ? 1 : 0} 1 ${pt(Math.max(a, b), 17)}`);
-  el.innerHTML = `<svg viewBox="0 0 40 40" aria-hidden="true"><path class="track" d="${arc(-135, 135)}"/><path class="arc"/><line/></svg><span></span>`;
-  const [name, line, path] = ['span', 'line', '.arc'].map((q) => el.querySelector(q));
+  const cv = document.createElement('canvas'), name = document.createElement('span'); el.append(cv, name);
+  const turn = (v) => ((deg(v) - 90) * Math.PI) / 180, paint = () => {
+    const { g, w } = fit(cv); if (!w) return; g.scale(w / 40, w / 40); g.lineWidth = 6;
+    const arc = (a, b, c) => { g.beginPath(); g.arc(20, 20, 17, Math.min(a, b), Math.max(a, b)); g.strokeStyle = c; g.stroke(); }, at = turn(value), from = turn(reset);
+    arc(turn(min), turn(max), '#202023'); if (Math.abs(at - from) > 0.017) arc(from, at, color);
+    g.beginPath(); g.moveTo(20 + 5 * Math.cos(at), 20 + 5 * Math.sin(at)); g.lineTo(20 + 18 * Math.cos(at), 20 + 18 * Math.sin(at)); g.strokeStyle = '#e4e4e6'; g.lineWidth = 2.5; g.stroke();
+  };
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { sizes.delete(cv); if (!Number.isNaN(value)) paint(); }).observe(cv);
   const deg = (v) => -135 + ((v - min) / (max - min)) * 270;
   let value = NaN;
   el.show = (v) => {
     if (Math.abs(v - value) < 1e-4) return;
     value = v;
-    path.setAttribute('d', arc(deg(reset), deg(v)));
-    const [x1, y1] = pt(deg(v), 5).split(' '), [x2, y2] = pt(deg(v), 18).split(' ');
-    line.setAttribute('x1', x1); line.setAttribute('y1', y1); line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+    paint();
     el.setAttribute('aria-valuenow', v.toFixed(2)); el.setAttribute('aria-valuetext', text(v));
     if (drag) name.textContent = text(v);
   };
@@ -179,6 +181,17 @@ export function drawMeters(cv, levels) {
   lights.forEach((lit, i) => {
     for (let k = 0; k < n; k++) { g.fillStyle = k < lit ? (k > n * 0.93 ? '#ef5a5f' : k > n * 0.8 ? '#e0b43c' : '#74bd55') : '#19191b'; for (const o of [-6, 1]) g.fillRect(col * (i + 0.5) + o, h - (k + 1) * 4, 5, 3); }
   });
+}
+/** A short text that changes all the time. */
+export function drawText(cv, text, color) {
+  const [sw] = sizeOf(cv), sig = sw + text + color; if (seen.get(cv) === sig) return; seen.set(cv, sig);
+  const { g, h } = fit(cv); g.fillStyle = color; g.font = '600 12.5px -apple-system, system-ui, sans-serif'; g.fillText(text, 0, h - 3);
+}
+/** Four lights and the number of the beat in the bar; `n` is -1 for none. */
+export function drawLights(cv, n, color) {
+  const [sw] = sizeOf(cv), sig = sw + ' ' + n; if (seen.get(cv) === sig) return; seen.set(cv, sig);
+  const { g } = fit(cv); for (let i = 0; i < 4; i++) { g.fillStyle = i === n ? color : '#3a3a40'; g.beginPath(); g.rect((i % 2) * 15, 1 + (i > 1 ? 8 : 0), 12, 5); g.fill(); }
+  g.fillStyle = '#a7a7ac'; g.font = '11px -apple-system, system-ui, sans-serif'; if (n >= 0) g.fillText(String(n + 1), 34, 11);
 }
 export function drawPeaks(cv, peaks, color) {
   const { g, w, h } = fit(cv);
