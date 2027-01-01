@@ -1,0 +1,17 @@
+.DS_Store
+# yours: songs, lists, recordings and notes
+.folders.json
+library/
+library-backup-*.json
+mixes/
+SONGS.md
+HOW-YOU-MIX.md
+always.json
+# made on this computer
+stems/env/
+stems/model/
+stems/cache/
+app/*.app/
+share/
+logo/first-draft/
+logo/second-draft/

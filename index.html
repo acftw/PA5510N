@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto DJ</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231c1d20'/><circle cx='12' cy='16' r='7' fill='%233b8fb8'/><circle cx='21' cy='16' r='7' fill='%23d9535a' fill-opacity='.85'/></svg>">
+<link rel="stylesheet" href="style.css">
+<script>if (location.hash === "#standby") addEventListener("error", (e) => window.webkit?.messageHandlers.app?.postMessage({ type: "relay", body: { k: "failed", why: e.message || "a file is missing" } }), true);</script>
+<script type="module" src="src/main.js"></script>
+</head>
+<body>
+<header>
+  <button id="auto" class="auto" aria-pressed="false"><i></i>Auto DJ</button>
+  <button id="autoset" class="more" aria-haspopup="dialog">Settings</button>
+  <p id="status" role="status">Starting…</p>
+  <button id="mixnow" hidden>Mix now</button>
+  <button id="skipnext" hidden title="Not this one: Auto DJ picks another next song">Skip</button>
+  <button id="update" hidden title="The app's code has changed. The music keeps playing while it switches over."></button>
+  <button id="layout" title="Switch between two and four decks. Deck D plays only vocals.">4 decks</button>
+  <button id="rec" title="Record what you hear to a WAV file"><i></i><span>Record</span></button>
+  <button id="quantize" aria-pressed="true" title="Cues, loops and jumps land on the beat">Snap</button>
+  <label class="master">Master <input type="range" class="h" id="master" min="0" max="1" step="0.01" value="0.92"><canvas id="mastermeter"></canvas></label>
+  <time id="clock"></time>
+</header>
+<main>
+  <section class="waves" aria-label="Waveforms. Drag to scratch."><canvas id="wave2" class="extra"></canvas><canvas id="wave0"></canvas><canvas id="wave1"></canvas><canvas id="wave3" class="extra"></canvas>
+    <input type="range" class="v" id="zoom" min="3.2" max="6" step="0.01" value="4.7" aria-label="Waveform zoom" title="Zoom. Double-click to reset.">
+  </section>
+  <section class="decks"><div id="deck0" class="deck a"></div><div id="mixer" class="mixer"></div><div id="deck1" class="deck b"></div><div id="deck2" class="deck a deckc extra"></div><div id="deck3" class="deck b deckd extra"></div></section>
+  <section class="lower">
+    <nav id="folders" class="pane" aria-label="Library folders"></nav>
+    <button class="handle" data-pane="folders" aria-pressed="true">folders</button>
+    <div class="library">
+      <div class="bar"><input id="search" type="search" placeholder="Search title or artist" aria-label="Search library"><span id="count"></span><button id="unlock" hidden title="Your browser asks again after a restart">Reconnect music folders</button><button id="addmenu" aria-haspopup="menu">Add music</button></div>
+      <div class="scroll" tabindex="0" aria-label="Tracks. Arrow keys choose, Enter loads."><table><thead><tr></tr></thead><tbody></tbody></table><div id="empty" class="empty"></div></div>
+    </div>
+    <button class="handle" data-pane="side" aria-pressed="true">sideview</button>
+    <aside id="side" class="pane">
+      <div class="bar"><h2 id="sidehead">Automix</h2><span id="sidesub"></span><button id="clearqueue" hidden>Clear</button></div>
+      <ol id="queue"></ol>
+      <div id="matches" hidden></div>
+      <div id="samples" hidden></div>
+      <div class="sidetabs" role="tablist"><button role="tab" data-side="queue">Automix</button><button role="tab" data-side="matches">Matches</button><button role="tab" data-side="samples">Sampler</button><button role="tab" data-side="played">Played</button></div>
+    </aside>
+    <button class="handle" data-pane="info" aria-pressed="true">info</button>
+    <section id="info" class="pane" aria-label="Chosen track"></section>
+  </section>
+</main>
+<input type="file" id="files" multiple hidden accept="audio/*,.wav,.mp3,.aif,.aiff,.aifc,.flac,.m4a,.aac,.ogg,.opus">
+<input type="file" id="folder" webkitdirectory hidden>
+<div id="drop" hidden><p>Drop on a deck to load it, or anywhere else to add to your library</p></div>
+<div id="toast" role="alert" hidden></div>
+</body>
+</html>
