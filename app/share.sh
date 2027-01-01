@@ -1,15 +1,15 @@
 #!/bin/zsh
-# Makes a copy of Auto DJ to give to someone: one app with its code and Node inside, and none of your songs, library or notes.
+# Makes a copy of PA5510N to give to someone: one app with its code and Node inside, and none of your songs, library or notes.
 # usage: app/share.sh <output folder>
 set -e
-here="$(cd "$(dirname "$0")/.." && pwd)"; out="${1:?where to?}"; app="$out/Auto DJ.app"; tmp="$(mktemp -d)"; res="$app/Contents/Resources"
+here="$(cd "$(dirname "$0")/.." && pwd)"; out="${1:?where to?}"; app="$out/PA5510N.app"; tmp="$(mktemp -d)"; res="$app/Contents/Resources"
 [ -e "$app" ] && { echo "$app is already there"; exit 1; }
 mkdir -p "$app/Contents/MacOS" "$res/app/stems"
 for a in arm64 x86_64; do nice swiftc -O -target $a-apple-macos12.0 -o "$tmp/$a" "$here/app/main.swift"; done
-lipo -create -output "$app/Contents/MacOS/Auto DJ" "$tmp/arm64" "$tmp/x86_64"
-cp "/Applications/Auto DJ.app/Contents/Resources/icon.icns" "$res/"; cp "$(command -v node)" "$res/node"; chmod 755 "$res/node"
+lipo -create -output "$app/Contents/MacOS/PA5510N" "$tmp/arm64" "$tmp/x86_64"
+cp "/Applications/PA5510N.app/Contents/Resources/icon.icns" "$res/"; cp "$(command -v node)" "$res/node"; chmod 755 "$res/node"
 cd "$here"; cp index.html style.css package.json serve.mjs "$res/app/"; cp -R src "$res/app/src"; cp stems/server.mjs stems/worker.py "$res/app/stems/"
-sed -i '' "s|Run stems/setup.sh once, then restart Auto DJ.|Choose Set Up Vocal Splitting in the Auto DJ menu at the top of the screen.|" "$res/app/src/main.js"
+sed -i '' "s|Run stems/setup.sh once, then restart PA5510N.|Choose Set Up Vocal Splitting in the PA5510N menu at the top of the screen.|" "$res/app/src/main.js"
 cat > "$res/app/stems/setup.sh" <<'S'
 #!/bin/sh
 # Downloads Demucs, Whisper and their models into this folder, for splitting songs and reading their words.

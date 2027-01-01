@@ -31,7 +31,7 @@ export async function listen(track, wanted = () => true) {
 /** The songs whose voice is at hand, so it can be sung over another song at once. */
 export async function voicesAtHand() { try { const { voices, split } = await (await api('/voices', 'list')).json(); return new Set([...voices, ...split]); } catch { return new Set(); } }
 
-const away = () => Object.assign(new Error('the Auto DJ server is not running'), { wait: true });
+const away = () => Object.assign(new Error('the PA5510N server is not running'), { wait: true });
 /** Fetch the parts of a song as 16-bit [vocals L, R, drums L, R], as long as `buffer`. Splits it first when `make`. Null if stopped, unavailable or (without `make`) not split yet. */
 async function partsOf(track, buffer, { make = true, voice = false, going = () => true, report = () => {}, tries = 2 } = {}) {
   let s = await (await api('', track.id)).json();

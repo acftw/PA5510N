@@ -106,7 +106,7 @@ function learned(t) {
 function needParts(deck) {
   const s = deck.parts.state;
   if (s === 'ready') return;
-  if (s === 'missing') return toast('Splitting is not set up on this computer. Run stems/setup.sh once, then restart Auto DJ.');
+  if (s === 'missing') return toast('Splitting is not set up on this computer. Run stems/setup.sh once, then restart PA5510N.');
   if (s === 'error') toast(`Couldn't split this track: ${deck.parts.error}. Trying again…`); else toast('Splitting this track. Your change is heard as soon as it is ready.');
   split(deck);
 }
@@ -496,7 +496,7 @@ function renderStudy() {
   studyBox.replaceChildren(h('b', { textContent: done ? 'All songs analysed' : on ? 'Analysing your songs' : 'Song analysis' }), h('progress', { max: c.all || 1, value: c.done, ariaLabel: 'Songs analysed' }),
     h('span', { textContent: `${c.done} of ${c.all}` + (c.failed ? `, ${c.failed} failed` : '') + (on && !done && hours ? `, ${hours}` : '') }),
     ...(on && !done && (study.held || study.why || study.now) ? [h('span', { className: 'dim', textContent: study.held ? 'Waiting while you use the app' : study.why ? study.why[0].toUpperCase() + study.why.slice(1) : study.now.title })] : !on && study.why ? [h('span', { className: 'dim', textContent: study.why })] : []),
-    ...(done && !c.failed ? [] : [btn(on && !done ? 'Pause' : done ? 'Try failed songs again' : c.done > 2 ? 'Continue' : 'Analyse library', () => { const go = !on || done; store.set('study', go); if (go) runStudy(true); else study.stop(); renderStudy(); }, { title: 'Finds the vocals, choruses, drops and cues of every song, in the background. Keep Auto DJ open while it runs.' })]));
+    ...(done && !c.failed ? [] : [btn(on && !done ? 'Pause' : done ? 'Try failed songs again' : c.done > 2 ? 'Continue' : 'Analyse library', () => { const go = !on || done; store.set('study', go); if (go) runStudy(true); else study.stop(); renderStudy(); }, { title: 'Finds the vocals, choruses, drops and cues of every song, in the background. Keep PA5510N open while it runs.' })]));
 }
 study.addEventListener('change', renderStudy);
 (async () => { for (;;) { await sleep(3000); windows.tell(); await watchStudy(); } })();
@@ -513,7 +513,7 @@ async function analyseNow(t) {
 }
 function runStudy(retry) {
   if (studyLock) return study.start(retry);
-  navigator.locks.request('autodj-study', { ifAvailable: true }, (l) => { if (!l) { toast('Another Auto DJ window is already analysing your songs.'); return; } studyLock = l; study.start(retry); return new Promise(() => {}); });
+  navigator.locks.request('autodj-study', { ifAvailable: true }, (l) => { if (!l) { toast('Another PA5510N window is already analysing your songs.'); return; } studyLock = l; study.start(retry); return new Promise(() => {}); });
 }
 
 // ---------------------------------------------------------------- library
@@ -799,7 +799,7 @@ if (store.get('study', false) && !standby) runStudy();
 // A link can open straight on a mashup or a mix: #over=<song>,<voice> or #mix=<song>,<next song>
 async function openLink() {
   if (location.hash === '#start') { history.replaceState(null, '', location.pathname); await engine.ctx.resume(); if (!auto.enabled) auto.setEnabled(true); if (inApp) return; await sleep(8000); location.hash = '#export'; }
-  if (location.hash === '#export') { history.replaceState(null, '', location.pathname); toast('Copying your library for the Auto DJ app…'); try { const r = await saveLibrary(lib); toast(`Copied ${r.songs} songs. The Auto DJ app has them now.`); } catch (e) { toast(`Couldn't copy the library: ${e.message}`); } return; }
+  if (location.hash === '#export') { history.replaceState(null, '', location.pathname); toast('Copying your library for the PA5510N app…'); try { const r = await saveLibrary(lib); toast(`Copied ${r.songs} songs. The PA5510N app has them now.`); } catch (e) { toast(`Couldn't copy the library: ${e.message}`); } return; }
   const m = /^#(over|mix)=([\w-]+),([\w-]+)$/.exec(location.hash), over = m?.[1] === 'over', [one, two] = m ? [lib.get(m[2]), lib.get(m[3])] : []; if (!one?.a || !two?.a) return; history.replaceState(null, '', location.pathname);
   if (engine.decks.some((d) => d.playing)) return; if (over && !four) setLayout(true);
   try {

@@ -36,6 +36,7 @@ input.v::-webkit-slider-thumb { width: 30px; height: 15px; margin: 0 0 0 -12.5px
 input.v::-moz-range-thumb { width: 30px; height: 15px; background: linear-gradient(#1d1d20 6px, #e4e4e6 6px 8px, #1d1d20 8px); border-radius: 2px; }
 
 header { display: flex; align-items: center; gap: 6px; padding: 4px 10px; background: #2b2b2f; }
+.logo { height: 20px; margin: 0 10px 0 2px; flex: none; }
 .auto { display: flex; align-items: center; gap: 9px; font-weight: 600; padding: 3px 12px 3px 8px; }
 .auto i { width: 26px; height: 14px; border-radius: 7px; background: var(--well); position: relative; } .auto i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--dim); }
 .auto[aria-pressed="true"], .auto[aria-pressed="true"]:hover { background: var(--go); } .auto[aria-pressed="true"] i { background: #1f3315; } .auto[aria-pressed="true"] i::after { left: 14px; background: var(--go); }

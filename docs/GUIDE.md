@@ -2,7 +2,7 @@
 
 Four decks (one for vocals only), a mixer, effects, and an Auto DJ that picks, beat-matches and mixes from your library.
 
-**Start:** open `Auto DJ` from Applications (or double-click `start.command`, which builds it first if it is missing). For a browser instead, run `node serve.mjs` (Node 18+) and open http://localhost:4455; the browser keeps its own library.
+**Start:** open `PA5510N` from Applications (or double-click `start.command`, which builds it first if it is missing). For a browser instead, run `node serve.mjs` (Node 18+) and open http://localhost:4455; the browser keeps its own library.
 
 **Your music** stays where it is. **Add music** opens the Mac's file window and links the files or folder you pick; nothing is copied or uploaded. Files dragged in, or added without the local server, may be copied into the browser's storage, and you are asked first when that is more than 500 MB. Removing a track never touches the original file. The linked folders are listed in `.folders.json`.
 
@@ -12,7 +12,7 @@ Four decks (one for vocals only), a mixer, effects, and an Auto DJ that picks, b
 
 **How a song is built:** once a song is split, the app finds its intro, verses, choruses, builds, drops, breaks and outro from the kick, bass, music and voice, and reads the words on this computer (Whisper, 20-60 seconds a song) to find where singing starts and which lines come back as a chorus. Coloured strips on the waveforms show the sections; the track details list them, and clicking one jumps there. Cues are set from them on songs that have none (Settings turns this off). Cues you set, move or clear are left alone. Auto DJ mixes from the real outro into the real intro.
 
-**Analysing the whole library:** press Analyse library under the folders. It works through every song in the background and remembers where it was, also after a restart. Auto DJ has to stay open, with the lid up; the Mac is kept from idling to sleep while it works. It stands still while you use the app or play music, and below 25% battery when not charging. The split files are deleted after each song (the results are kept), so it needs little disk space.
+**Analysing the whole library:** press Analyse library under the folders. It works through every song in the background and remembers where it was, also after a restart. PA5510N has to stay open, with the lid up; the Mac is kept from idling to sleep while it works. It stands still while you use the app or play music, and below 25% battery when not charging. The split files are deleted after each song (the results are kept), so it needs little disk space.
 
 **What mashes well:** open the Matches tab next to Automix. For the song you pick it lists partners with a score out of 100 and the reasons: how the sung notes sit on the other song's chords, which parts to use, tempo, key change and energy. Best pairs ranks your whole analysed library. Hear it plays a mashup from just before the voice comes in; Check analyses a song that hasn't been listened to yet. The scores are a calculation, so trust your ears over them.
 
@@ -82,7 +82,7 @@ Every transition is written to `library/health.log`.
 Auto DJ also leaves out anything it played in the last six hours, and other copies of it. Copies are recognised by name, by lyrics and by comparing the sound (`src/alike.js`), so different file names don't matter. Songs you queue yourself always play.
 
 ## Where songs start and break down
-When Auto DJ opens it checks each song's grid once (`src/settle.js`): that bar one is the first bar you hear, that beat one is the real beat one, and where the song breaks down. Grids you changed yourself are left alone.
+When PA5510N opens it checks each song's grid once (`src/settle.js`): that bar one is the first bar you hear, that beat one is the real beat one, and where the song breaks down. Grids you changed yourself are left alone.
 In a blend, if the new song breaks down after its intro, the bass changes hands there. Over the four bars before it the old song thins out: bass down, filter up, then highs and volume down, and it is silent as the breakdown hits. Otherwise the old song fades out.
 
 ## Four decks
@@ -106,11 +106,11 @@ Auto DJ is built to run all evening:
 - **Drawing:** waveforms are painted once and then moved along. Knobs Auto DJ turns are shown 20 times a second, and only on the deck they belong to.
 - **Several windows:** they tell each other when music plays, so the song analysis in one window waits for the music in another (`src/windows.js`). One window is still best: every window uses memory of its own.
 
-After changing anything in `stems/server.mjs`, close the Terminal window and start Auto DJ again.
+After changing anything in `stems/server.mjs`, close the Terminal window and start PA5510N again.
 
 ## Variety
 Auto DJ opens with a different calm song each time, favours songs you haven't heard for a while, and changes how it mixes: length, filter or bass swap, after an earlier drop or at the outro, and which section the new song comes in on (`src/vary.js`). It remembers the last mixes, so it doesn't repeat itself. Switch it off in Settings: "Keep it varied".
 
 ## The Mac app
 
-`Auto DJ` in Applications (built by `app/build.sh "/Applications/Auto DJ.app"`) starts its own server and runs the code in this folder. Change a file in `src/` or `style.css` while it plays and it moves over to the new version by itself, between mixes; a version that doesn't start is left alone. Cmd+R does it by hand. If the sound hangs, `awake()` in `src/engine.js` restarts it. Its library is its own: it was copied from Chrome once.
+`PA5510N` in Applications (built by `app/build.sh "/Applications/PA5510N.app"`) starts its own server and runs the code in this folder. Change a file in `src/` or `style.css` while it plays and it moves over to the new version by itself, between mixes; a version that doesn't start is left alone. Cmd+R does it by hand. If the sound hangs, `awake()` in `src/engine.js` restarts it. Its library is its own: it was copied from Chrome once.

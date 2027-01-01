@@ -165,7 +165,7 @@ export class Library extends EventTarget {
   async bytes(t) {
     if (!t.link) { const blob = await wrap(this.store('files').get(t.id)); if (!blob) throw new Error('The audio file is missing from storage'); return blob.arrayBuffer(); }
     if (t.link.startsWith('srv:')) {
-      const r = await fetch(`/api/file?id=${t.link.slice(4)}&path=${encodeURIComponent(t.path)}`, { headers: { 'x-autodj': '1' } }).catch(() => { throw new Error('the Auto DJ server is not running'); });
+      const r = await fetch(`/api/file?id=${t.link.slice(4)}&path=${encodeURIComponent(t.path)}`, { headers: { 'x-autodj': '1' } }).catch(() => { throw new Error('the PA5510N server is not running'); });
       if (!r.ok) throw new Error('the file has been moved or renamed');
       return r.arrayBuffer();
     }

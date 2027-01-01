@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Double-click to start Auto DJ. Same as opening the Auto DJ app.
+# Double-click to start PA5510N. Same as opening the PA5510N app.
 cd "$(dirname "$0")"
-[ -d "/Applications/Auto DJ.app" ] || ./app/build.sh "/Applications/Auto DJ.app"
-open "/Applications/Auto DJ.app"
+[ -d "/Applications/PA5510N.app" ] || ./app/build.sh "/Applications/PA5510N.app"
+open "/Applications/PA5510N.app"

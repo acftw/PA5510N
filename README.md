@@ -9,7 +9,7 @@
 
 ![PA5510N with two demo tracks playing](docs/screenshot.png)
 
-PA5510N is read "passion". Inside the app it is still called Auto DJ.
+PA5510N is read "passion".
 
 ## What it does
 
@@ -53,7 +53,7 @@ Open http://localhost:4455 and choose **Add music**. No music at hand? That menu
 **Mac app** (needs Apple's command line tools):
 
 ```sh
-app/build.sh "/Applications/Auto DJ.app"
+app/build.sh "/Applications/PA5510N.app"
 ```
 
 **Splitting vocals** (optional, for a Mac with Apple silicon). It needs [uv](https://docs.astral.sh/uv/) and downloads about 2 GB:

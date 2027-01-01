@@ -108,4 +108,4 @@ createServer(async (req, res) => {
     if (res.headersSent) return res.destroy();
     json(res, { error: e.code === 'ENOENT' ? 'Not found' : e.message }, 404);
   }
-}).listen(port, '127.0.0.1', () => console.log(`Auto DJ is running at http://localhost:${port}`));
+}).listen(port, '127.0.0.1', () => console.log(`PA5510N is running at http://localhost:${port}`));
