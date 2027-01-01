@@ -14,7 +14,7 @@ PA5510N is read "passion".
 ## What it does
 
 - **Mixes by itself.** It finds the tempo, key, intro, buildups, breakdowns and drops of every song, chooses what fits next, and plays the whole transition: bass swap, filters, volume and tempo.
-- **Makes mashups.** It splits songs into vocals, instruments and beats, then puts a voice over another song when the key, chords and phrases agree.
+- **Makes mashups.** It splits songs into vocals, instruments and beats, then puts a voice over another song when the key, chords and phrases agree. Auto DJ only does this by itself if you turn it on.
 - **Follows a DJ's rules.** See below.
 - **Works by hand too.** Four decks (one for vocals only), jog wheels you can scratch, EQ, filters, effects with faders, eight pads per deck, loops, a sampler, key lock and key change.
 - **Keeps your music on your computer.** Nothing is uploaded, and your files are never changed or moved.
@@ -34,7 +34,9 @@ Counted in beats:
 
 3. Another song's vocals are never played over a drop.
 4. A buildup is only mixed with another buildup.
-5. A song comes in on its first beat, or sometimes where its vocals start. Nowhere else.
+5. A song comes in on its first beat, or sometimes where its vocals start.
+6. Two songs only play together when their beats match. 85 and 170 BPM count as the same tempo. If the app misreads a tempo, you can type the right one.
+7. Going from 128 down to an 85 BPM song, the old song echoes out and the slow one starts right after its intro. Coming back up, the next song's intro runs in step at 85, ends exactly as the slow song does, and then the tempo climbs in 10 to 12 seconds.
 
 If a song has no place for this, it uses another kind of exit, such as an echo.
 
@@ -73,5 +75,6 @@ Run the tests with `npm test`.
 ## Good to know
 
 - It is a work in progress. Some transitions dip in volume around the bass swap.
+- The mixing rules are tested, but whether a transition sounds good is still judged by ear, one at a time.
 - It works best with extended mixes of electronic music that have two drops.
 - No music is included.
