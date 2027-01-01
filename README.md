@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="logo/logo-on-dark.png">
-    <img src="logo/logo-on-light.png" alt="PA5510N" width="560">
+    <source media="(prefers-color-scheme: dark)" srcset="logo/name-on-dark.png">
+    <img src="logo/name-on-light.png" alt="PA5510N" width="560">
   </picture>
 </p>
 

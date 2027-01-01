@@ -4,7 +4,8 @@
 set -e
 here="$(cd "$(dirname "$0")/.." && pwd)"; app="${1:-$here/app/PA5510N.app}"; tmp="$(mktemp -d)"; mkdir -p "$tmp/i.iconset" "$app/Contents/MacOS" "$app/Contents/Resources"
 swiftc -O -o "$app/Contents/MacOS/PA5510N" "$here/app/main.swift" &
-for s in 16 32 128 256 512; do sips -z $s $s "$here/logo/icon.png" --out "$tmp/i.iconset/icon_${s}x$s.png" >/dev/null; sips -z $((s*2)) $((s*2)) "$here/logo/icon.png" --out "$tmp/i.iconset/icon_${s}x$s@2x.png" >/dev/null; done
+draw() { local from=icon; [ $1 -le 64 ] && from=icon-small; sips -z $1 $1 "$here/logo/$from.png" --out "$tmp/i.iconset/$2.png" >/dev/null; } # too small for the grooves: plain shapes
+for s in 16 32 128 256 512; do draw $s icon_${s}x$s; draw $((s*2)) icon_${s}x$s@2x; done
 iconutil -c icns -o "$app/Contents/Resources/icon.icns" "$tmp/i.iconset"; wait $!
 cat > "$app/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>

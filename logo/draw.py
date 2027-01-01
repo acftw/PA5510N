@@ -38,20 +38,17 @@ def word(fg,hot=HOT):
     n=seg((16,140),(16,c1[1]))+arc(*c1,r,pi,t-pi/2+2*pi)+arc(*c2,r,t+pi/2,0)+seg((c2[0]+r,c2[1]),(c2[0]+r,0))
     put(c2[0]+r+16,groove(n,fg))
     return ''.join(o),x-17
-# --- the mark: once round the jog wheel the old song thins out as the new one swells, and they change places at the drop
-def mark(fg,hot=HOT,g=4.5):  # 240 x 240
-    c,R,r=120,118,62;h=.085;n=200;T=[i/n for i in range(n+1)];an=lambda u,s=0:CUT+h+(2*pi-2*h)*u
-    b=lambda u:r+(R-r)*u;P=lambda q,u:(c+q*cos(an(u)),c+q*sin(an(u)))
-    old=[P(R,u) for u in T if b(u)+g/2<R]+[P(max(r,b(u)+g/2),u) for u in reversed(T) if b(u)+g/2<R]
-    new=[P(r,u) for u in T if b(u)-g/2>r]+[P(b(u)-g/2,u) for u in reversed(T) if b(u)-g/2>r]
-    ring=lambda q,w,k:f'<path d="{dd([P(q,u) for u in T])}" fill="none" stroke="{k}" stroke-width="{w}"/>'
-    return f'<path d="{dd(old,1)}" fill="{fg}"/><path d="{dd(new,1)}" fill="{hot}"/>'+ring(50,5,fg)+f'<circle cx="{c}" cy="{c}" r="19" fill="{hot}"/>'
+# --- the mark: the 55 out of the name, two songs side by side, the next one in red
+FIVE=poly([(106,16),(16,16),(16,62),(98,62),(98,124),(0,124)],(0,0,31,31))
+def mark(fg,hot=HOT,solid=False,gap=17):  # 240 x 240, the 55 in the middle of it. `solid`: without grooves, for icons too small to show them
+    b=lambda c:f'<path d="{dd(off(FIVE,1))}" fill="none" stroke="{c}" stroke-width="30"/>' if solid else groove(FIVE,c,-1)
+    w=114*2+gap;k=240/w
+    return f'<g transform="translate(0 {120-70*k:.2f}) scale({k:.4f})">{b(fg)}<g transform="translate({114+gap} 0)">{b(hot)}</g></g>'
 def svg(w,h,b):return f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{b}</svg>'
-W=ceil(word(PAPER)[1]);LW=190+40+W
+W=ceil(word(PAPER)[1])
 def save(n,w,h,b):open(f'logo/{n}.svg','w').write(svg(w,h,b))
-lock=lambda f:f'<g transform="scale({190/240})">{mark(f)}</g><g transform="translate(230 25)">{word(f)[0]}</g>'
-for n,c in (('on-dark',PAPER),('on-light',INK)):save('symbol-'+n,240,240,mark(c));save('name-'+n,W,140,word(c)[0]);save('logo-'+n,LW,190,lock(c))
-k=2.62;tile=f'<rect x="100" y="100" width="824" height="824" rx="186" fill="{INK}"/><g transform="translate({512-120*k} {512-120*k}) scale({k})">{mark(PAPER,g=6)}</g>';save('icon',1024,1024,tile)
-icon=lambda x,y,s:f'<g transform="translate({x} {y}) scale({s/1024})">{tile}</g>'
-save('preview',1600,1140,f'<rect width="1600" height="1140" fill="{INK}"/><g transform="translate(608 70) scale(1.6)">{mark(PAPER)}</g><g transform="translate({800-W*.75:.0f} 525) scale(1.5)">{word(PAPER)[0]}</g><rect y="800" width="1600" height="340" fill="{PAPER}"/><g transform="translate(80 906) scale(.66)">{lock(INK)}</g>'+icon(870,830,280)+icon(1160,900,140)+icon(1315,938,64)+icon(1395,954,32)+icon(1445,962,16))
-print(W,LW)
+for n,c in (('on-dark',PAPER),('on-light',INK)):save('symbol-'+n,240,240,mark(c));save('name-'+n,W,140,word(c)[0])
+def tile(solid,k):return f'<rect x="100" y="100" width="824" height="824" rx="186" fill="{INK}"/><g transform="translate({512-120*k:.1f} {512-120*k:.1f}) scale({k})">{mark(PAPER,solid=solid,gap=17 if not solid else 20)}</g>'
+big,small=tile(False,2.62),tile(True,2.9);save('icon',1024,1024,big);save('icon-small',1024,1024,small)
+icon=lambda x,y,s:f'<g transform="translate({x} {y}) scale({s/1024})">{big if s>70 else small}</g>'
+save('preview',1600,1140,f'<rect width="1600" height="1140" fill="{INK}"/><g transform="translate(608 40) scale(1.6)">{mark(PAPER)}</g><g transform="translate({800-W*.75:.0f} 525) scale(1.5)">{word(PAPER)[0]}</g><rect y="800" width="1600" height="340" fill="{PAPER}"/><g transform="translate(80 920) scale(.8)">{word(INK)[0]}</g>'+icon(870,830,280)+icon(1160,900,140)+icon(1315,938,64)+icon(1395,954,32)+icon(1445,962,16))
