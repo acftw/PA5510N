@@ -573,7 +573,7 @@ async function removeTrack(t) {
   const r = await ask({ title: `Remove “${t.title}”?`, text: 'It will leave your library, along with its cues and loops. Your original file is not touched.', buttons: [{ label: 'Cancel' }, { label: 'Remove', value: 1, main: true }] });
   if (r?.value) { auto.queue = auto.queue.filter((id) => id !== t.id); for (const l of lists) l.ids = l.ids.filter((id) => id !== t.id); saveLists(); await lib.remove(t); renderQueue(); }
 }
-/** Songs Auto DJ leaves out. Kept in a file, so that a list given to Claude counts here too, at once. */
+/** Songs Auto DJ leaves out. Kept in a file, so that a changed list counts here at once. */
 const never = async (body) => { try { const r = await fetch('/api/never', { method: body ? 'POST' : 'GET', headers: { 'x-autodj': '1' }, body: body && JSON.stringify(body) }), ids = Object.keys(await r.json()), old = [...auto.never]; if (!r.ok || (ids.length === old.length && ids.every((x) => auto.never.has(x)))) return; auto.never = new Set(ids); if (auto.next?.track && auto.out(auto.next.track) && !auto.chosenByUser) auto.skip(); dirtyLib = true; } catch { /* the server is away: as it was */ } };
 const leaveOut = async (t, on) => { await never({ id: t.id, title: on ? t.title : '' }); toast(on ? `Auto DJ won’t play “${t.title}” any more.` : `“${t.title}” is back in.`); };
 const trackMenu = (at, t) => { const pl = lists.find((l) => l.id === folder); menu(at, [
