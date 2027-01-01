@@ -40,6 +40,16 @@ Jump about in a song and the mix is planned again from there, by the same rule. 
 
 The first kick and the end of the intro come from the kick itself (`kickRuns` in `src/settle.js`): every stretch where a loud thump lands on the beat. The intro runs from the first kick until the kick stops, a voice comes in, a buildup starts or the drop lands.
 
+**How songs change over:** always at the same moment, but not always the same way (`touched` in `src/automix.js`, chosen in `src/vary.js`):
+- **Bass swap:** the basses change hands at once, then the old song fades.
+- **Slow trade of the lows:** the two basses trade places over four bars.
+- **Filter sweep:** the old song thins out through its filter.
+- **Filter pass:** the new song plays muffled under the old one, takes over the bass, then opens up as the old one is gone.
+- **Bass swap and echo tail:** the old song fades into its own echo.
+- **Echo out:** the new song comes in as ever, the old one keeps its fader and filter where they are, and at the end it is cut and only its echo rings on. Half the time when somebody sings during the transition, and never otherwise; not when the new song doesn't come in at 64.
+
+Songs whose tempos are too far apart to run together don't overlap: the old one sweeps away over two bars, then the new one starts.
+
 **No mashing by itself:** when the style is left to Auto DJ, songs come in on their intro. Turn on "Mash songs by itself" in Settings to let it lay one song's vocals over another. "Mix now" waits for the next 8-bar line (up to about 15 seconds) and starts the new song on its first kick.
 
 **No vocals over a drop (hard rule):** another song's voice is never heard over a drop, on the vocals deck, in a mashup or in a blend.

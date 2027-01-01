@@ -19,8 +19,8 @@ test('variety: many ways to mix the same two songs, and every one keeps the rule
     }
   }
 });
-test('variety: your markers, mix now and the switch in the settings leave it as it was', () => {
-  const a = song(), b = song(); assert.equal(waysOf(args(a, b, { asap: true }), planMix, follows).length, 1); assert.equal(waysOf(args({ ...a, mixOut: 96 * BAR }, b), planMix, follows).length, 1);
+test('variety: your markers and the switch in the settings leave it as it was', () => {
+  const a = song(), b = song(); const quick = waysOf(args(a, b, { asap: true }), planMix, follows); assert.ok(quick.every((w) => w.plan.start === quick[0].plan.start && w.plan.inPos === quick[0].plan.inPos), 'mix now: the same moment, whatever happens with the lows'); assert.equal(waysOf(args({ ...a, mixOut: 96 * BAR }, b), planMix, follows).length, 1);
   const d = dj([a, b]); d.opts.variety = false; assert.deepEqual(d.wayFor(args(a, b)), planMix(args(a, b)));
 });
 test('variety: the way changes from mix to mix, but not once it is chosen', () => {
@@ -34,4 +34,16 @@ test('variety: opens with another calm song, and picks other songs that are just
   for (let i = 0; i < 20; i++) { const d = dj(tracks), t = await d.pick(); assert.ok(t.a.energy <= 3, 'calm'); first.add(t.id); d.cur = { track: tracks[1], bpm: 128, key: tracks[1].a.key }; const u = await d.pick(); assert.ok(keyDistance(u.a.key, tracks[1].a.key) <= 1); next.add(u.id); }
   assert.ok(first.size >= 6 && next.size >= 6, `${first.size} ${next.size}`);
   assert.ok(rested(Date.now()) < 0.2 && rested(Date.now() - 20 * 864e5) > 0.95 && rested(undefined) === 1);
+});
+
+test('variety: the lows, the filter and the echo are used in turn, and no hand-over comes twice in a row', () => {
+  const a = song(), b = song(), d = dj([a, b]), o = args(a, b, { mash: false }), seen = {}; let was = null, twice = 0;
+  for (let i = 0; i < 200; i++) { const p = d.wayFor(o), m = p.touch || p.type; seen[m] = (seen[m] || 0) + 1; twice += m === was; was = m; d.ways = [...d.ways, [d.way.key, d.way.move]].slice(-6); d.way = null; }
+  for (const m of ['bass', 'filter', 'lows', 'pass', 'wash']) assert.ok(seen[m] >= 15, JSON.stringify(seen)); assert.ok(twice < 20, `twice in a row ${twice}`);
+});
+
+test('variety: an echo out half the time when somebody sings during the transition, and never otherwise', () => {
+  const a = song(), b = song(), plan = (more) => (o) => ({ ...planMix(o), ...more });
+  const count = (more) => { let n = 0, was = []; for (let i = 0; i < 1000; i++) { const w = choose(waysOf(args(a, b, { mash: false }), plan(more), follows), was, null, rand()); was = [...was, [w.key, w.move]].slice(-6); if (w.plan.touch === 'echo') n++; else if (more.touch) assert.equal(w.plan.touch, 'pass'); } return n; };
+  assert.ok(planMix(args(a, b)).spot); for (const touch of [undefined, 'pass']) assert.ok(Math.abs(count({ sung: true, ...(touch && { touch }) }) - 500) < 60); assert.equal(count({}), 0); assert.equal(count({ sung: true, spot: undefined }), 0, 'only when the new song comes in at its time');
 });

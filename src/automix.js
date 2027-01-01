@@ -78,7 +78,26 @@ export function liftAt(p, bars, blend) {
  * A normal blend, copied from how the user did five of theirs. `x` is in bars. The first half brings the new song up underneath while the old one stays
  * at full level; half-way, as the new song gets going, the bass changes hands; then the old one is faded out. Only the faders do the work: the crossfader waits in the middle.
  */
-export function blendAt({ type, bars, hush = {}, cut = null, pre = 0, swap: half = bars / 2 }, x) { // `swap`: the bar the bass changes hands, half-way unless the plan says otherwise; `pre`: how long the new song runs unheard first
+const lowGain = (g) => -Math.min(1, (-20 * Math.log10(Math.max(g, 0.01)) / 40) ** (2 / 3)); // the low control that lets this much of the bass through
+const endOf = (p) => Math.min(p.bars, p.cut ?? p.bars); // the old song is gone by then: the new one may break down before the mix is over
+/** The bar a filter pass opens up on, and an echo out cuts the old song on: it is gone there, so their voices never meet, split or not. */
+export const turnOf = (p) => (p.touch === 'echo' ? endOf(p) - 1 : Math.min((p.pre || 0) + 0.75 * (p.bars - (p.pre || 0)), endOf(p)));
+/**
+ * Other hand-overs at the same moment, chosen in vary.js (`touch`). lows: the two basses trade places slowly, over four bars. pass: the new song plays muffled, takes over the bass
+ * under the thinned out old one, and opens up as that is gone. wash: after the bass swap the old song fades into its own echo. echo (the user's way): the new song comes in as ever, the
+ * old one keeps its fader and its filter where they are, and at the end it is cut and only its echo rings on.
+ */
+function touched(p, x, s) {
+  const { bars, pre = 0, swap: half = bars / 2, touch } = p, end = endOf(p), turn = turnOf(p), muffled = (from, to) => -0.8 * (1 - ease(ramp(x, from, to)));
+  const echo = (on) => { if (on) { s.from['echo.beats'] = 0.75; s.from['echo.amt'] = 0.6; } s.from.echo = on; };
+  if (touch === 'lows') { const r = Math.min(2, half - pre, end - half); if (r >= 1) { const g = ease(ramp(x, half - r, half + r)), lo = g >= 1 ? 0 : lowGain(g); s.to.trim += 0.3 * (s.to.lo - lo); s.to.lo = lo; s.from.lo = g <= 0 ? 0 : lowGain(1 - g); } }
+  if (touch === 'pass') { s.to.filter = muffled(turn - 0.5, turn + 0.25); s.from.filter = 0.55 * ease(ramp(x, Math.min(half, turn) - 1, turn)); s.from.vol = (1 - ramp(x, turn - 1.5, turn)) ** 0.6; delete s.from.hi; }
+  if (touch === 'wash') { s.from.vol = (1 - ramp(x, end - 2.5, end - 1)) ** 0.8; s.from.filter = 0.45 * ease(ramp(x, half, end - 1)); delete s.from.hi; echo(x >= end - 3); }
+  if (touch === 'echo') { s.from.vol = x < turn ? 1 : 0; s.from.filter = 0; delete s.from.hi; if (p.apart) s.to.filter = muffled(turn, turn + 0.5); echo(x >= turn - 1); } // `apart`: the voices can't be taken out, so the new song opens up only then
+  return s;
+}
+export const blendAt = (p, x) => touched(p, x, plainAt(p, x));
+function plainAt({ type, bars, hush = {}, cut = null, pre = 0, swap: half = bars / 2 }, x) { // `swap`: the bar the bass changes hands, half-way unless the plan says otherwise; `pre`: how long the new song runs unheard first
   const y = x - half, z = (y * 8) / (y < 0 ? half - pre : bars - half), swap = ramp(y, -0.25, 0.25), low = swap - 1, turn = Math.PI / 4;
   const cross = 0.5 * ramp(z, -8, -7.5) + 0.5 * ease(ramp(z, 7, 8)), back = (g) => -20 * Math.log10(Math.min(1, 1.12 * g)) / 12; // what the crossfader takes off, the gain gives back
   const up = 10 ** ((-16 * (1 - ramp(z, -8, -1))) / 40) * ramp(z, -8, -7.5), sweep = type === 'filter';
@@ -159,7 +178,7 @@ function planOnce({ from, to, now, tempo, key, bars = 16, style = 'auto', maxPla
   }
   // Bring the new track's bass in at the hand-over point when its intro is long enough.
   const hbar = (4 * 60) / h.bpm;
-  let inPos = to.mixIn ?? h.offset + cuesOf(to)[0] * hbar, hush, cut = null, genre = false;
+  let inPos = to.mixIn ?? h.offset + cuesOf(to)[0] * hbar, hush, cut = null, genre = false, touch, sung = false;
   if (type !== 'echo') {
     const half = way ? way.swap - way.start : bars / 2, barIn = (t) => (t - h.offset) / hbar;
     if (intro) { // its first kick lands on the first beat of the mix, always
@@ -183,14 +202,15 @@ function planOnce({ from, to, now, tempo, key, bars = 16, style = 'auto', maxPla
     const b1 = Math.round(barIn(inPos)); cut = breakBars(h).map((b) => b - b1).find((b) => b >= (genre ? bars : half) && b <= bars) ?? null;
     if (from.map && to.map) { // never two singers: the new one waits for the change, and the old one stops there
       const A = barsOf(from).sung, B = barsOf(to).sung, b0 = Math.round(barIn(inPos)), both = (a, z) => { for (let i = a; i < z; i++) if (A[start + i] > 0.25 && B[b0 + i] > 0.25) return true; return false; }, heard = way ? way.from - way.start : 0;
+      for (let i = heard; i < bars; i++) if (A[start + i] > 0.25 || B[b0 + i] > 0.25) sung = true; // somebody sings during the transition
       const over = (X, x0, song, y0, a) => { for (let i = Math.floor(a); i < bars; i++) if (X[x0 + i] > 0.05 && inDrop(song, y0 + i)) return true; return false; }; // nor a voice over the other song's drop
       hush = { from: both(Math.round(half), bars) || over(A, start, to, b0, half), to: both(heard, Math.round(half)) || over(B, b0, from, start, heard) };
-      if (!split) { if ((hush.from || hush.to) && !asap) return planOnce({ from, to, now, tempo, key, style: 'echo', maxPlay, startedAt, matchKey, split }); hush = undefined; } // the voices can't be taken out before both songs are split: then nothing may overlap
+      if (!split) { if (over(A, start, to, b0, half) && !asap) return planOnce({ from, to, now, tempo, key, style: 'echo', maxPlay, startedAt, matchKey, split }); if (hush.from || hush.to) touch = 'pass'; hush = undefined; } // the voices can't be taken out before both songs are split: a filter pass keeps them apart instead
       if (hush?.to) { let k = half; for (let i = Math.ceil(half); i < bars; i++) if (inDrop(from, start + i)) k = i + 1; const t = inPos + k * hbar, x = wayIn(to, t, inPos + bars * hbar); hush.on = x === null ? k : (x - inPos) / hbar; } // on a whole line, not the middle of one
       if (hush?.from) { const x = wayOut(from, g.offset + (start + half - 1) * bar, g.offset + (start + half) * bar); hush.off = x === null ? half : (x - g.offset) / bar - start; }
     }
   }
-  return { ...(hush && { hush }), ...(cut !== null && { cut }), ...(last8 !== undefined && { last: true }), ...(genre && { genre }), ...(intro && { intro }), ...(way && type !== 'echo' && { spot: way.spot, pre: way.from - way.start, swap: way.swap - way.start }), type, bars, start: g.offset + start * bar, inPos, tempo: type === 'echo' && far ? 1 : ratio, shift, clash };
+  return { ...(sung && { sung }), ...(touch && { touch }), ...(hush && { hush }), ...(cut !== null && { cut }), ...(last8 !== undefined && { last: true }), ...(genre && { genre }), ...(intro && { intro }), ...(way && type !== 'echo' && { spot: way.spot, pre: way.from - way.start, swap: way.swap - way.start }), type, bars, start: g.offset + start * bar, inPos, tempo: type === 'echo' && far ? 1 : ratio, shift, clash };
 }
 
 const twins = (a, b) => (a.copyOf || a.id) === (b.copyOf || b.id) || shares(a, b) || sameSong(a, b);
@@ -388,7 +408,7 @@ export class AutoDJ {
 
   /** How to mix these two: not always the same way. Once chosen it stays, unless more is known about the songs. */
   wayFor(o) {
-    const pairKey = o.from.id + '>' + o.to.id; if (!this.opts.variety || o.asap || this.asked === pairKey) { this.way = null; return planMix(o); }
+    const pairKey = o.from.id + '>' + o.to.id; if (!this.opts.variety || this.asked === pairKey) { this.way = null; return planMix(o); }
     const ways = waysOf(o, planMix, follows), known = [pairKey, o.style, o.bars, o.maxPlay, o.split, !!o.from.map?.tv, !!o.to.map?.tv, !!o.to.words].join(), same = this.way?.known === known && ways.filter((w) => w.key === this.way.key);
     const w = same?.length ? same.reduce((a, b) => (Math.abs(b.plan.start - this.way.start) + Math.abs(b.plan.inPos - this.way.inPos) < Math.abs(a.plan.start - this.way.start) + Math.abs(a.plan.inPos - this.way.inPos) ? b : a)) : chooseWay(ways, this.ways, this.pairs.get(pairKey), this.rand());
     this.way = { known, pairKey, key: w.key, move: w.move, start: w.plan.start, inPos: w.plan.inPos }; return { ...w.plan };
@@ -491,12 +511,14 @@ export class AutoDJ {
     const n0 = this.next, plan = this.plan, now = this.engine.ctx.currentTime;
     const left = (plan.start - c.time(now)) / (c.state.rate || 1), beat = 60 / c.bpm;
     if (left < -0.5 && !c.state.free && !c.state.loop) { if (this.trial) this.setEnabled(false); else { this.plan = null; this.way = null; this.makePlan(); if (this.plan && this.plan.start < c.time()) this.makePlan(true); } return; } // you jumped past the planned start: plan again from here, by the same rules; at once only when there is no place left
-    if (plan.type === 'echo' && left < 4 * beat && !c.p.echo) { this.auto(c, 'echo.beats', 0.75); this.auto(c, 'echo.amt', 0.7); this.auto(c, 'echo', true); }
+    if (plan.type === 'echo' && this.opts.style !== 'echo') { // the two can't overlap at all (tempos too far apart, or no room): no echo then, the old song sweeps away over its last two bars
+      const r = ramp(-left, -8 * beat, -0.1 * beat); if (r > 0 || this.sweeping) { this.auto(c, 'filter', 0.6 * ease(r)); this.auto(c, 'vol', (1 - ramp(r, 0.3, 1)) ** 0.7); this.sweeping = r > 0; }
+    } else if (plan.type === 'echo' && left < 4 * beat && !c.p.echo) { this.auto(c, 'echo.beats', 0.75); this.auto(c, 'echo.amt', 0.7); this.auto(c, 'echo', true); }
     if (plan.type === 'mashup' && left < 90) this.guest.want(plan.over === 'from' ? c : n0);
     const home = c.id ? 1 : -1; // if you left the crossfader part-way, slide it back before the next track enters
     if (left < 8 * beat && this.engine.cross !== home) { const gap = home - this.engine.cross; this.engine.setCross(Math.abs(gap) < 0.02 ? home : this.engine.cross + gap * 0.04, 'auto'); }
     if (left < 0.15 && !c.state.loop && !c.state.free && !c.rolling) {
-      this.note?.({ mix: c.track.title, into: n0.track.title, how: plan.type, heard: leaving(c.track) ? Math.round((this.heard + heardFrom(plan, c.track.a) - this.rep.x) * 10) / 10 : 'no drop', bar: Math.round(this.rep.x), drop: leaving(c.track)?.second ?? null, by: plan.asap ? (this.pressed ? 'mix now' : 'late') : 'plan' }); this.pressed = false;
+      this.note?.({ mix: c.track.title, into: n0.track.title, how: plan.touch || (plan.type === 'echo' && this.opts.style !== 'echo' ? 'gap' : plan.type), heard: leaving(c.track) ? Math.round((this.heard + heardFrom(plan, c.track.a) - this.rep.x) * 10) / 10 : 'no drop', bar: Math.round(this.rep.x), drop: leaving(c.track)?.second ?? null, by: plan.asap ? (this.pressed ? 'mix now' : 'late') : 'plan' }); this.pressed = false;
       const n = this.next, side = n.id ? 1 : -1;
       if (plan.type !== 'echo') { n.set('tempo', matchRatio(n.grid.bpm, c.bpm), 'auto'); }
       this.held.clear(); this.phase = 'mix'; this.glideFrom = null; this.x0 = this.engine.cross; this.x1 = side;
